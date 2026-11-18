@@ -60,6 +60,16 @@ export function CameraPreview({ showLandmarks, compact = false, className }: Cam
 
   const mirror = useSettings((state) => state.camera.mirror)
   const landmarkSetting = useSettings((state) => state.tracking.showLandmarks)
+  const setFastMode = useSettings((state) => state.setFastMode)
+  const delegateSetting = useSettings((state) => state.performance.delegate)
+  const setPerformance = useSettings((state) => state.setPerformance)
+  const fastActive = useSettings(
+    (state) =>
+      state.performance.quality === 'low' &&
+      state.tracking.pose === 'off' &&
+      state.tracking.maxHands === 1 &&
+      state.camera.resolution === '480p',
+  )
   const show = showLandmarks ?? landmarkSetting
 
   const [indicators, setIndicators] = useState<IndicatorState>(emptyIndicators)
@@ -205,11 +215,31 @@ export function CameraPreview({ showLandmarks, compact = false, className }: Cam
           {t(state.key)}
         </span>
         {isLive ? (
-          <span className={styles.perf} data-slow={inferenceMs > 40}>
-            {formatNumber(fps)} fps · {formatNumber(inferenceMs)} ms
-            {processingWidth > 0 ? ` · ${formatNumber(processingWidth)}px` : ''}
-            {delegate ? ` · ${delegate === 'gpu' ? 'GPU' : 'CPU'}` : ''}
-          </span>
+          <div className={styles.perf} data-slow={inferenceMs > 40}>
+            <span className={styles.perfNumbers}>
+              {formatNumber(fps)} fps · {formatNumber(inferenceMs)} ms
+              {processingWidth > 0 ? ` · ${formatNumber(processingWidth)}px` : ''}
+              {delegate ? ` · ${delegate === 'gpu' ? 'GPU' : 'CPU'}` : ''}
+            </span>
+            {fps > 0 && fps < 18 && !fastActive ? (
+              <Button size="sm" variant="ghost" onClick={setFastMode}>
+                {t('vision.fastModeHint')}
+              </Button>
+            ) : null}
+            {isLive && tracking !== 'loading' && fps > 0 && fps < 25 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  setPerformance({
+                    delegate: delegateSetting === 'cpu' ? 'gpu' : 'cpu',
+                  })
+                }
+              >
+                {t(delegateSetting === 'cpu' ? 'settings.delegateGpu' : 'settings.delegateCpu')}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </div>
 

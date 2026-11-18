@@ -978,6 +978,12 @@ export const en = {
   'face.eyesOpen': 'EYES OPEN',
   'module.gestures.name': 'Gesture Library',
   'module.gestures.desc': 'Wave HELLO, bind poses to trained labels and tune their output.',
+  'settings.fastMode': 'Fast mode',
+  'settings.fastModeHint': 'Prioritise responsiveness: 320 px inference, one tracked hand, no pose pass, 480p at 24 fps. Two-hand reader modes still switch to two hands.',
+  'settings.fastModeApply': 'Use fast mode',
+  'settings.fastModeActive': 'Fast mode is on',
+  'vision.fastModeHint': 'Low frame rate. Use fast mode?',
+
 } as const
 
 export type MessageKey = keyof typeof en

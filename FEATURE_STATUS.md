@@ -53,6 +53,11 @@ Applied after the 5.0 release commit, with all gates re-run:
   so at least 12 ms of every cycle stays free for painting and input. The cap
   rises fast and falls slowly; low-power mode keeps its explicit 15 fps cap.
   `FrameScheduler.setMinInterval` is covered by a unit test.
+- **Fast mode:** a one-click preset (Settings → Performance, or the button that
+  appears in a slow preview) applies 320 px inference, one hand, pose off,
+  hidden landmarks and a 480p/24 fps camera to the **saved** settings, so it
+  also works when defaults were persisted earlier. A second preview button
+  switches GPU/CPU delegate for a direct A/B comparison.
 - The Gesture Camera now redraws only when the video advances instead of once
   per display refresh, and caches its canvas size and drawing context.
 - Removed decorative `backdrop-filter` blur from captions and the whiteboard

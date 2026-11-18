@@ -100,6 +100,10 @@ thresholds:
   ~22 ms, `FrameScheduler.setMinInterval` leaves 12 ms of headroom for the UI.
   The Gesture Camera redraws only when the video advances, and decorative
   blur over moving video was removed from captions and the whiteboard HUD.
+- A `setFastMode` store action applies the low-cost combination to persisted
+  settings: 320 px, one hand, pose off, landmarks hidden, 480p/24 fps. It is
+  offered in Performance settings and as a button in a slow preview; another
+  preview button toggles GPU/CPU delegate so the user can compare them.
 
 Gates after this pass: typecheck clean, lint clean, **313 tests in 37 files**,
 production build successful. No fps or latency number is claimed: that needs a

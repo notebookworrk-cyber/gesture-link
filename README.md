@@ -144,10 +144,15 @@ only network requests are the optional CDN-first model fetch described above.
 - Number sequences read geometric digits 0–5 only; 6–9 need trained labels.
   Real-hand timing, wave/nod amplitudes and blendshape thresholds are not
   measured yet; see the phase-specific reports.
-- If frames feel slow, use Settings → Performance: keep **Adaptive** on, pick
-  a lower **Quality**, and turn Hand tracking **Pose** off if you do not need
-  shoulder-relative features. The preview reports real fps, inference time and
-  delegate; no speed is promised without measuring your machine.
+- If frames feel slow, click **Use fast mode** in Settings → Performance, or
+  the suggestion under the camera preview. It switches the saved settings to
+  320 px inference, one hand, no pose pass, no landmark overlay and a
+  480p/24 fps camera. Two-hand reader modes still request two hands. The
+  preview also offers a GPU/CPU button so you can compare delegates on your
+  machine; the readout shows the resulting fps and frame time.
+- Prefer `npm run build && npm run preview` over `npm run dev` for a fair speed
+  check: Vite's dev server and React's development build are slower on a
+  two-core machine.
 
 ## Licence
 

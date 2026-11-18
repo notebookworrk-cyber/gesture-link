@@ -982,4 +982,10 @@ export const es: Record<MessageKey, string> = {
   'face.eyesOpen': 'OJOS ABIERTOS',
   'module.gestures.name': 'Biblioteca de gestos',
   'module.gestures.desc': 'Saluda con la mano para HELLO, vincula posturas a etiquetas entrenadas y ajusta su salida.',
+  'settings.fastMode': 'Modo rápido',
+  'settings.fastModeHint': 'Prioriza la respuesta: inferencia a 320 px, una mano, sin pasada de postura y 480p a 24 fps. Los modos de dos manos siguen activando dos manos.',
+  'settings.fastModeApply': 'Usar modo rápido',
+  'settings.fastModeActive': 'El modo rápido está activo',
+  'vision.fastModeHint': 'Pocos fps. ¿Usar modo rápido?',
+
 }

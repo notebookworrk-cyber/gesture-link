@@ -980,4 +980,10 @@ export const de: Record<MessageKey, string> = {
   'face.eyesOpen': 'AUGEN AUF',
   'module.gestures.name': 'Gestenbibliothek',
   'module.gestures.desc': 'HELLO per Winken, Posen mit trainierten Labels verknüpfen und die Ausgabe anpassen.',
+  'settings.fastMode': 'Schnellmodus',
+  'settings.fastModeHint': 'Reaktionszeit priorisieren: 320 px Inferenz, eine Hand, keine Pose-Erkennung, 480p bei 24 fps. Zwei-Hand-Modi schalten trotzdem auf zwei Hände um.',
+  'settings.fastModeApply': 'Schnellmodus verwenden',
+  'settings.fastModeActive': 'Schnellmodus ist aktiv',
+  'vision.fastModeHint': 'Niedrige Bildrate. Schnellmodus verwenden?',
+
 }

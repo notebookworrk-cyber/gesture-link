@@ -164,6 +164,8 @@ export interface SettingsState {
   setCamera: (patch: Partial<CameraSettings>) => void
   setTracking: (patch: Partial<TrackingSettings>) => void
   setPerformance: (patch: Partial<PerformanceSettings>) => void
+  /** One-click low-cost combination for slow machines. */
+  setFastMode: () => void
   setAccessibility: (patch: Partial<AccessibilitySettings>) => void
   setCaptions: (patch: Partial<CaptionSettings>) => void
   setCaptionPreset: (preset: CaptionSettings['preset']) => void
@@ -396,6 +398,12 @@ export const useSettings = create<SettingsState>()(
       setCamera: (patch) => set({ camera: { ...get().camera, ...patch } }),
       setTracking: (patch) => set({ tracking: { ...get().tracking, ...patch } }),
       setPerformance: (patch) => set({ performance: { ...get().performance, ...patch } }),
+      setFastMode: () =>
+        set((state) => ({
+          performance: { ...state.performance, quality: 'low', adaptive: true, lowPower: false },
+          tracking: { ...state.tracking, maxHands: 1, pose: 'off', showLandmarks: false },
+          camera: { ...state.camera, resolution: '480p', frameRate: 24 },
+        })),
       setAccessibility: (patch) =>
         set({ accessibility: { ...get().accessibility, ...patch } }),
       setCaptions: (patch) => set({ captions: { ...get().captions, ...patch } }),

@@ -865,11 +865,29 @@ function RecognitionSection() {
 function PerformanceSection() {
   const { t } = useI18n()
   const performance = useSettings((state) => state.performance)
+  const tracking = useSettings((state) => state.tracking)
+  const camera = useSettings((state) => state.camera)
   const setPerformance = useSettings((state) => state.setPerformance)
+  const setFastMode = useSettings((state) => state.setFastMode)
+
+  const fastActive =
+    performance.quality === 'low' &&
+    tracking.pose === 'off' &&
+    tracking.maxHands === 1 &&
+    camera.resolution === '480p'
 
   return (
     <Panel title={t('settings.navPerformance')} flush>
       <div className={styles.rows}>
+        <Field
+          label={t('settings.fastMode')}
+          hint={t('settings.fastModeHint')}
+          control={
+            <Button size="sm" disabled={fastActive} onClick={setFastMode}>
+              {fastActive ? t('settings.fastModeActive') : t('settings.fastModeApply')}
+            </Button>
+          }
+        />
         <Field
           label={t('settings.quality')}
           hint={t('settings.qualityHint')}

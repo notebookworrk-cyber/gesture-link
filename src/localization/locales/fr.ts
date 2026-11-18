@@ -991,4 +991,10 @@ export const fr: Record<MessageKey, string> = {
   'face.eyesOpen': 'YEUX OUVERTS',
   'module.gestures.name': 'Bibliothèque de gestes',
   'module.gestures.desc': 'Faites signe de la main pour HELLO, liez les poses à des étiquettes entraînées et réglez leur sortie.',
+  'settings.fastMode': 'Mode rapide',
+  'settings.fastModeHint': 'Privilégie la réactivité : inférence 320 px, une seule main, aucune passe de posture, 480p à 24 fps. Les modes à deux mains passent tout de même à deux mains.',
+  'settings.fastModeApply': 'Activer le mode rapide',
+  'settings.fastModeActive': 'Le mode rapide est actif',
+  'vision.fastModeHint': 'Fréquence faible. Activer le mode rapide ?',
+
 }

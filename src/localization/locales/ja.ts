@@ -972,4 +972,10 @@ export const ja: Record<MessageKey, string> = {
   'face.eyesOpen': '目を開いた',
   'module.gestures.name': 'ジェスチャーライブラリ',
   'module.gestures.desc': 'HELLOは手を振って検出。ポーズを学習済みラベルに紐づけ、出力を調整できます。',
+  'settings.fastMode': '高速モード',
+  'settings.fastModeHint': '応答性を優先: 320 px 推論、片手のみ、ポーズ処理なし、480p 24 fps。両手モードでは自動的に両手に切り替わります。',
+  'settings.fastModeApply': '高速モードにする',
+  'settings.fastModeActive': '高速モードは有効です',
+  'vision.fastModeHint': 'フレームレートが低いです。高速モードを使いますか？',
+
 }

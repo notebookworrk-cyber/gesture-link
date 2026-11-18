@@ -66,13 +66,20 @@
 
 .perf {
   order: 3;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   width: 100%;
+}
+
+.perfNumbers {
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
   color: var(--text-3);
 }
 
-.perf[data-slow='true'] {
+.perf[data-slow='true'] .perfNumbers {
   color: var(--warning);
 }
 

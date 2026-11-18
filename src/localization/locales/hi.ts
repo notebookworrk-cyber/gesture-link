@@ -974,4 +974,10 @@ export const hi: Record<MessageKey, string> = {
   'face.eyesOpen': 'आँखें खुली',
   'module.gestures.name': 'इशारा पुस्तकालय',
   'module.gestures.desc': 'HELLO के लिए हाथ हिलाएँ, मुद्राओं को प्रशिक्षित लेबल से जोड़ें और उनका आउटपुट सेट करें।',
+  'settings.fastMode': 'फास्ट मोड',
+  'settings.fastModeHint': 'प्रतिक्रिया को प्राथमिकता दें: 320 px पहचान, एक हाथ, कोई पोज़ पास नहीं, 480p 24 fps। दो-हाथ मोड फिर भी दो हाथों पर स्विच करते हैं।',
+  'settings.fastModeApply': 'फास्ट मोड लागू करें',
+  'settings.fastModeActive': 'फास्ट मोड चालू है',
+  'vision.fastModeHint': 'कम फ्रेम दर। फास्ट मोड लागू करें?',
+
 }
