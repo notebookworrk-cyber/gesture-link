@@ -888,4 +888,5 @@ export const fr: Record<MessageKey, string> = {
   'settings.recTwoHand': 'Capture et lecture à deux mains',
   'settings.recNumberMode': 'Opération numérique par défaut',
   'settings.recNote': 'La suppression consomme chaque événement confirmé. Un signe maintenu ne peut pas être réactivé par un petit mouvement ; seule une libération réelle ou un signe distinct le peut.',
+  'reader.twoHandEnabled': 'Suivi à deux mains activé pour ce mode.',
 }

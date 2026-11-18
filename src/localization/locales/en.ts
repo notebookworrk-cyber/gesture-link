@@ -875,6 +875,7 @@ export const en = {
   'settings.recTwoHand': 'Two-hand capture and reading',
   'settings.recNumberMode': 'Default number operation',
   'settings.recNote': 'Duplicate suppression consumes each committed event. A held sign cannot be re-armed by small movement; only a neutral release or a genuinely different sign can.',
+  'reader.twoHandEnabled': 'Two-hand tracking enabled for this mode.',
 } as const
 
 export type MessageKey = keyof typeof en

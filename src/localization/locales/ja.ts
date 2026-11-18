@@ -869,4 +869,5 @@ export const ja: Record<MessageKey, string> = {
   'settings.recTwoHand': '両手の記録と読み取り',
   'settings.recNumberMode': '既定の数値演算',
   'settings.recNote': '重複抑制は確定したイベントを一度だけ使用します。保持中の手話は小さな動きでは再活性化せず、実際の解放か別の手話だけが再活性化します。',
+  'reader.twoHandEnabled': 'このモードでは両手トラッキングを有効にしました。',
 }

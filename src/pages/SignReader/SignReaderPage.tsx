@@ -246,6 +246,13 @@ export function SignReaderPage() {
         const motion = palmMotion(update, palmRef.current)
         palmRef.current = palmPoints(update)
 
+        // Both hands are always read, so count/shape modes can also show an
+        // independent per-hand value instead of silently picking one hand.
+        const numberState = numbersRef.current.update(update, frame.timestamp)
+        const composed = composeNumbers(numberState, operationRef.current)
+        setNumbers(numberState)
+        setComposition(composed)
+
         const hand = update.right?.reading ?? update.left?.reading ?? null
         const currentMode = modeRef.current
         const currentModel = modelRef.current
@@ -254,10 +261,6 @@ export function SignReaderPage() {
         let candidate: RecognitionCandidate | null = null
 
         if (currentMode === 'number') {
-          const numberState = numbersRef.current.update(update, frame.timestamp)
-          const composed = composeNumbers(numberState, operationRef.current)
-          setNumbers(numberState)
-          setComposition(composed)
           readingResult = composed.incomplete
             ? { key: 'none', text: '', confidence: 0, unknown: true }
             : {
@@ -352,6 +355,18 @@ export function SignReaderPage() {
       }),
     [engine],
   )
+
+  // Two-hand modes cannot work if the engine is capped at one hand. Enable the
+  // second hand explicitly when the user switches into one of those modes.
+  useEffect(() => {
+    if (
+      (mode === 'number' || mode === 'two-hand') &&
+      useSettings.getState().tracking.maxHands !== 2
+    ) {
+      useSettings.getState().setTracking({ maxHands: 2 })
+      setNotice(t('reader.twoHandEnabled'))
+    }
+  }, [mode, t])
 
   // Switching the mode starts a fresh recognition session, so a reading from
   // the old mode can never leak into the new one.

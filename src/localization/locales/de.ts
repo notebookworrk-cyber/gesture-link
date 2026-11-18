@@ -877,4 +877,5 @@ export const de: Record<MessageKey, string> = {
   'settings.recTwoHand': 'Zweihand-Aufnahme und -Lesung',
   'settings.recNumberMode': 'Standard-Zahlenoperation',
   'settings.recNote': 'Die Unterdrückung verbraucht jedes bestätigte Ereignis. Eine gehaltene Gebärde wird durch kleine Bewegungen nicht reaktiviert; nur eine echte Freigabe oder eine andere Gebärde kann das.',
+  'reader.twoHandEnabled': 'Zweihand-Tracking für diesen Modus aktiviert.',
 }
