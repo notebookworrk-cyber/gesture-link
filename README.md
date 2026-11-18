@@ -1,4 +1,4 @@
-# GestureLink 4.0
+# GestureLink 5.0
 
 A local-first gesture workspace for the browser: a sign reader with
 motion-aware user-trained recognition, an air whiteboard, a gesture camera, a
@@ -6,10 +6,12 @@ training studio, a sign dictionary and a shared MediaPipe tracking engine.
 
 **Status:** the application shell, design system, six-locale interface and
 settings are browser-verified. Recognition and speech were rebuilt as stateful
-event pipelines in 4.0 and are unit tested, but real-hand accuracy, real-voice
+event pipelines in 4.0 and extended in 5.0 with number sequences, hand gestures
+and face gestures; all of it is unit tested, but real-hand accuracy, real-voice
 output and hardware timing remain unverified. See
 [`FEATURE_STATUS.md`](./FEATURE_STATUS.md),
-[`RECOGNITION_UPGRADE.md`](./RECOGNITION_UPGRADE.md) and
+[`DEVELOPMENT_REPORT.md`](./DEVELOPMENT_REPORT.md),
+[`RECOGNITION_ENGINE.md`](./RECOGNITION_ENGINE.md) and
 [`MODEL_CARD.md`](./MODEL_CARD.md).
 
 ## Principles
@@ -25,11 +27,14 @@ output and hardware timing remain unverified. See
 
 ## What is included
 
-- **Sign Reader** — count, control-shape, trained-model, two-hand number and
-  combined two-hand sign modes. Recognition is a stateful event pipeline with
-  temporal voting, segmentation, duplicate suppression and release rules; a
-  held sign cannot become repeated words. Captions, event-only queued speech,
-  sentence builder and JSON history export consume only committed events.
+- **Sign Reader** — count, control-shape, trained-model, two-hand number,
+  number-sequence, hand-gesture and face-gesture modes. Recognition is a
+  stateful event pipeline with temporal voting, segmentation, duplicate
+  suppression and release rules; a held sign cannot become repeated words.
+  Captions, event-only queued speech, sentence builder and JSON history export
+  consume only committed events.
+- **Gesture Library** — wave-only HELLO plus trained-label gestures with
+  enable/disable, output text, speech, confidence and cooldown controls.
 - **Training Studio** — labels in four categories, single-hand or paired
   two-hand take recording, take-grouped train/test split, prototype training,
   held-out evaluation, dataset export/import and honest ignored-sample counts.
@@ -134,8 +139,11 @@ only network requests are the optional CDN-first model fetch described above.
   webcam session; the automated checks cannot supply a hand or a face.
 - Two-handed signs use only the second hand's offset and presence.
 - No translation model; bilingual captions stay single-line without one.
-- The main JS chunk is about 1.17 MB (361 kB gzip) and exceeds Vite's default
+- The main JS chunk is about 1.27 MB (387 kB gzip) and exceeds Vite's default
   900 kB warning; route-level code splitting is still pending.
+- Number sequences read geometric digits 0–5 only; 6–9 need trained labels.
+  Real-hand timing, wave/nod amplitudes and blendshape thresholds are not
+  measured yet; see the phase-specific reports.
 
 ## Licence
 

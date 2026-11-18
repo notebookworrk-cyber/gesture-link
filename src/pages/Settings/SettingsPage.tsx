@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { PageHeader, pageStyles } from '@/components/layout/PageHeader'
+import { engineBuild } from '@/app/moduleStatus'
 import { Workspace } from '@/components/layout/Workspace'
 import { Button } from '@/components/ui/Button'
 import {
@@ -1140,7 +1141,7 @@ function AboutSection() {
   return (
     <Panel title={t('settings.navAbout')} flush>
       <div className={styles.rows}>
-        <Field label={t('settings.aboutVersion')} control={<span className="mono">4.0.0</span>} />
+        <Field label={t('settings.aboutVersion')} control={<span className="mono">{engineBuild}</span>} />
         <Field label={t('settings.aboutRuntime')} control={<span>{runtime}</span>} />
         <Field
           label={t('settings.aboutEngine')}

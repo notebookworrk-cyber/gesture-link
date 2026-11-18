@@ -13,7 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { moduleStatus, type ModuleId } from '@/app/moduleStatus'
+import { engineBuild, moduleStatus, type ModuleId } from '@/app/moduleStatus'
 import { PageHeader, pageStyles } from '@/components/layout/PageHeader'
 import { Workspace } from '@/components/layout/Workspace'
 import { LinkButton, Button } from '@/components/ui/Button'
@@ -343,7 +343,7 @@ function HomeInspector() {
       </Panel>
       <Panel title={t('settings.aboutBuild')}>
         <div className={styles.inspectorRows}>
-          <InspectorRow label={t('settings.aboutVersion')} value="4.0.0" />
+          <InspectorRow label={t('settings.aboutVersion')} value={engineBuild} />
           <InspectorRow label={t('settings.aboutEngine')} value={t('status.building')} />
         </div>
       </Panel>

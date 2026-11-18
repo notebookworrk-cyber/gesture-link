@@ -1,5 +1,5 @@
 import type { MessageKey } from '@/localization/locales/en'
-import { moduleStatus, type ModuleId } from '@/app/moduleStatus'
+import { engineBuild, moduleStatus, type ModuleId } from '@/app/moduleStatus'
 import { PageHeader, pageStyles } from '@/components/layout/PageHeader'
 import { DetailList } from '@/components/layout/DetailList'
 import { Workspace } from '@/components/layout/Workspace'
@@ -35,7 +35,7 @@ export function ModulePlaceholder({
             <DetailList
               items={[
                 { label: t('status.label'), value: t(statusKey(state)) },
-                { label: t('settings.aboutBuild'), value: '4.0.0' },
+                { label: t('settings.aboutBuild'), value: engineBuild },
               ]}
             />
           </Panel>
