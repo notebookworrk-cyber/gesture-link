@@ -6,6 +6,7 @@ import { CalibrationPage } from '@/pages/Calibration/CalibrationPage'
 import { DictionaryPage } from '@/pages/Dictionary/DictionaryPage'
 import { GalleryPage } from '@/pages/Gallery/GalleryPage'
 import { GestureCameraPage } from '@/pages/GestureCamera/GestureCameraPage'
+import { GestureLibraryPage } from '@/pages/Gestures/GestureLibraryPage'
 import { HomePage } from '@/pages/Home/HomePage'
 import { SettingsPage } from '@/pages/Settings/SettingsPage'
 import { SignReaderPage } from '@/pages/SignReader/SignReaderPage'
@@ -28,6 +29,7 @@ export function App() {
           <Route path="/calibration" element={<CalibrationPage />} />
           <Route path="/gallery" element={<GalleryPage />} />
           <Route path="/dictionary" element={<DictionaryPage />} />
+          <Route path="/gestures" element={<GestureLibraryPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

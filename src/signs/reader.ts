@@ -2,7 +2,14 @@ import type { StaticGestureId } from '@/vision/types'
 import type { HandReading } from '@/vision/types'
 
 /** The reader keeps the recognition categories strictly separate. */
-export type ReaderMode = 'count' | 'shape' | 'model' | 'number' | 'two-hand' | 'sequence'
+export type ReaderMode =
+  | 'count'
+  | 'shape'
+  | 'model'
+  | 'number'
+  | 'two-hand'
+  | 'sequence'
+  | 'gesture'
 
 export interface ReaderReading {
   /** Stable identity of the reading, used by the temporal stabiliser. */

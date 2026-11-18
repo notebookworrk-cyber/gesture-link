@@ -268,5 +268,7 @@ function modeKey(mode: ReaderMode): MessageKey {
       return 'reader.modeTwoHand'
     case 'sequence':
       return 'reader.modeSequence'
+    case 'gesture':
+      return 'reader.modeGesture'
   }
 }

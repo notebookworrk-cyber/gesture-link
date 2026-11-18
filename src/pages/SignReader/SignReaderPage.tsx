@@ -27,6 +27,8 @@ import { palmMotion, palmPoints, digitOptionsFrom, recognitionSettingsFrom, sequ
 import { SignEventManager } from '@/recognition/SignEventManager'
 import { DigitEventTracker } from '@/recognition/DigitEventTracker'
 import { NumberSequenceComposer, type SequenceFinal, type SequenceState } from '@/recognition/NumberSequenceComposer'
+import { HandGestureRecognizer, EMPTY_GESTURE_STATE, type GestureRecognitionState } from '@/gestures/HandGestureRecognizer'
+import { useGestures } from '@/gestures/store'
 import { composeNumbers, type Composition } from '@/recognition/NumberComposer'
 import { NumberRecognizer, type TwoHandNumbers } from '@/recognition/NumberRecognizer'
 import { classifyTwoHand } from '@/recognition/TwoHandSignClassifier'
@@ -87,6 +89,7 @@ export function SignReaderPage() {
 
   const labels = useSigns((state) => state.labels)
   const model = useSigns((state) => state.model)
+  const gestureDefinitions = useGestures((state) => state.gestures)
   const transcripts = useSigns((state) => state.transcripts)
   const saveTranscriptEntry = useSigns((state) => state.saveTranscriptEntry)
   const removeTranscript = useSigns((state) => state.removeTranscript)
@@ -114,6 +117,7 @@ export function SignReaderPage() {
   }))
   const [composition, setComposition] = useState<Composition | null>(null)
   const [sequence, setSequence] = useState<SequenceState>(EMPTY_SEQUENCE)
+  const [gestureState, setGestureState] = useState<GestureRecognitionState>(EMPTY_GESTURE_STATE)
   const [speechState, setSpeechState] = useState<SpeechState>({
     speaking: false,
     paused: false,
@@ -150,6 +154,11 @@ export function SignReaderPage() {
     sequenceRef.current = new NumberSequenceComposer(sequenceOptionsFrom(recognition))
   }
   const sequenceSignatureRef = useRef('')
+  const gestureRef = useRef<HandGestureRecognizer | null>(null)
+  if (!gestureRef.current) gestureRef.current = new HandGestureRecognizer()
+  const gestureSignatureRef = useRef('')
+  const gesturesRef = useRef(gestureDefinitions)
+  gesturesRef.current = gestureDefinitions
   const operationRef = useRef<NumberOperation>(recognition.numberOperation)
   operationRef.current = recognition.numberOperation
   const speechEngineRef = useRef<ReturnType<typeof getSpeechEngine>>(null)
@@ -224,10 +233,20 @@ export function SignReaderPage() {
       }
       if (autoAddRef.current) setTokens((current) => appendWord(current, event.text))
 
-      // Automatic speech is fed only by committed recognition events.
+      if (event.source === 'gesture') {
+        const gestureId = event.key.split(':')[1]
+        if (gestureId) gestureRef.current?.noteCommitted(gestureId, event.committedAt)
+      }
+
+      // Automatic speech is fed only by committed recognition events. A
+      // gesture whose definition has speech off stays silent.
       const speechEngine = speechEngineRef.current
       const settings = speechRef.current
-      if (speechEngine && settings.mode !== 'manual') {
+      const gestureId = event.source === 'gesture' ? event.key.split(':')[1] : null
+      const gestureSpeaks =
+        gestureId === null ||
+        (gesturesRef.current.find((gesture) => gesture.id === gestureId)?.speech ?? true)
+      if (speechEngine && settings.mode !== 'manual' && gestureSpeaks) {
         const speechEvent = speechEventsRef.current?.consume(
           event,
           settings.mode,
@@ -329,6 +348,70 @@ export function SignReaderPage() {
                   confidence: state.confidence,
                   unknown: false,
                 }
+        } else if (currentMode === 'gesture') {
+          const slot = update.right ? ('right' as const) : update.left ? ('left' as const) : null
+          let prediction: ReturnType<typeof classify> | null = null
+          if (hand && currentModel) {
+            if (currentModel.featureKind === 'window') {
+              const window = buffer.push(
+                frame.timestamp,
+                windowFrameFromReading(hand, frame.hands[1] ?? null),
+              )
+              if (window) prediction = classify(currentModel, window)
+            } else if (currentModel.featureKind === 'frame') {
+              // A static gesture model classifies one frame, so the rolling
+              // window must not carry motion from the previous pose.
+              buffer.reset()
+              prediction = classify(currentModel, featuresFromReading(hand))
+            }
+          }
+          const result = gestureRef.current?.update({
+            at: frame.timestamp,
+            hand,
+            slot,
+            handsVisible: update.visible.length,
+            prediction:
+              prediction && !prediction.unknown
+                ? {
+                    labelId: prediction.labelId,
+                    name: prediction.name,
+                    confidence: prediction.confidence,
+                  }
+                : null,
+          })
+          if (result?.completed) {
+            const { definition, confidence } = result.completed
+            manager.commitManual(
+              {
+                key: `gesture:${definition.id}:${frame.timestamp.toString(36)}`,
+                text: definition.text || definition.name,
+                confidence,
+                source: 'gesture',
+                hands: slot ? [slot] : [],
+              },
+              frame.timestamp,
+            )
+          }
+          candidate = result?.candidate ?? null
+          const matched = result?.state.matched ?? null
+          readingResult = matched
+            ? {
+                key: `gesture:${matched.id}`,
+                text: matched.text || matched.name,
+                confidence: result?.state.matchedConfidence ?? 0,
+                unknown: false,
+              }
+            : { key: 'none', text: '', confidence: 0, unknown: true }
+          const current = result?.state ?? EMPTY_GESTURE_STATE
+          const signature = `${current.matched?.id ?? ''}|${Math.round(
+            current.waveProgress * 10,
+          )}|${current.openPalm ? 1 : 0}|${current.coolingDown ? 1 : 0}|${Math.round(
+            current.matchedConfidence * 100,
+          )}`
+          if (signature !== gestureSignatureRef.current) {
+            gestureSignatureRef.current = signature
+            setGestureState(current)
+          }
         } else if (currentMode === 'number') {
           readingResult = composed.incomplete
             ? { key: 'none', text: '', confidence: 0, unknown: true }
@@ -411,7 +494,7 @@ export function SignReaderPage() {
             latencyMs: frame.inferenceMs,
           })
         } else {
-          if (!candidate) {
+          if (!candidate && currentMode !== 'gesture') {
             candidate = readingResult.unknown
               ? null
               : {
@@ -435,16 +518,19 @@ export function SignReaderPage() {
   )
 
   // Two-hand modes cannot work if the engine is capped at one hand. Enable the
-  // second hand explicitly when the user switches into one of those modes.
+  // second hand explicitly when the user switches into one of those modes, and
+  // when a gesture in the library genuinely needs both hands.
   useEffect(() => {
-    if (
-      (mode === 'number' || mode === 'two-hand') &&
-      useSettings.getState().tracking.maxHands !== 2
-    ) {
+    const needsTwoHands =
+      mode === 'number' ||
+      mode === 'two-hand' ||
+      (mode === 'gesture' &&
+        gestureDefinitions.some((gesture) => gesture.enabled && gesture.hands === 2))
+    if (needsTwoHands && useSettings.getState().tracking.maxHands !== 2) {
       useSettings.getState().setTracking({ maxHands: 2 })
       setNotice(t('reader.twoHandEnabled'))
     }
-  }, [mode, t])
+  }, [mode, gestureDefinitions, t])
 
   // Switching the mode starts a fresh recognition session, so a reading from
   // the old mode can never leak into the new one.
@@ -456,6 +542,9 @@ export function SignReaderPage() {
     sequenceRef.current?.reset()
     sequenceSignatureRef.current = ''
     setSequence(EMPTY_SEQUENCE)
+    gestureRef.current?.reset()
+    gestureSignatureRef.current = ''
+    setGestureState(EMPTY_GESTURE_STATE)
     windowRef.current.reset()
     twoHandBufferRef.current.reset()
     palmRef.current = {}
@@ -479,6 +568,12 @@ export function SignReaderPage() {
     windowRef.current.reset()
     palmRef.current = {}
   }, [recognition, cameraMirror])
+
+  // Gesture definitions are persisted user data; rebinding a label or changing
+  // a threshold takes effect without recreating the recogniser.
+  useEffect(() => {
+    gestureRef.current?.configure(gestureDefinitions)
+  }, [gestureDefinitions])
 
   useEffect(() => {
     if (!notice) return
@@ -590,6 +685,7 @@ export function SignReaderPage() {
     { value: 'number' as const, label: t('reader.modeNumber') },
     { value: 'two-hand' as const, label: t('reader.modeTwoHand') },
     { value: 'sequence' as const, label: t('reader.modeSequence') },
+    { value: 'gesture' as const, label: t('reader.modeGesture') },
   ]
 
   const confirmNumber = useCallback(() => {
@@ -1009,6 +1105,76 @@ export function SignReaderPage() {
                 </section>
               ) : null}
 
+              {mode === 'gesture' ? (
+                <section className={styles.card} aria-label={t('reader.gesturePanel')}>
+                  <div className={styles.cardHead}>
+                    <h2>{t('reader.gesturePanel')}</h2>
+                    <span className={styles.state} data-live={gestureState.matched !== null}>
+                      {gestureState.matched
+                        ? t('reader.recognised')
+                        : t('reader.gestureWaiting')}
+                    </span>
+                  </div>
+
+                  <div className={styles.signArea}>
+                    <span className={styles.signValue} data-unknown={!gestureState.matched}>
+                      {gestureState.matched
+                        ? gestureState.matched.text || gestureState.matched.name
+                        : '—'}
+                    </span>
+                  </div>
+
+                  <div className={styles.confidence}>
+                    <div className={styles.confidenceHead}>
+                      <span>{t('reader.gestureWave')}</span>
+                      <span className="mono">
+                        {formatNumber(Math.round(gestureState.waveProgress * 100))}%
+                      </span>
+                    </div>
+                    <div className={styles.meter} role="presentation">
+                      <span
+                        style={{ width: `${Math.round(gestureState.waveProgress * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <dl className={styles.detailList}>
+                    <div>
+                      <dt>{t('reader.gestureOpenPalm')}</dt>
+                      <dd>{gestureState.openPalm ? t('common.on') : t('common.off')}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.gestureReversals')}</dt>
+                      <dd className="mono">{formatNumber(gestureState.waveReversals)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.gestureCooldown')}</dt>
+                      <dd>{gestureState.coolingDown ? t('common.on') : t('common.off')}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.gestureModel')}</dt>
+                      <dd>
+                        {model?.featureKind === 'window' || model?.featureKind === 'frame'
+                          ? t('reader.gestureModelReady')
+                          : t('reader.gestureNoModel')}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <p className={styles.note}>{t('reader.gestureHint')}</p>
+
+                  <div className={styles.cardActions}>
+                    <Link className={styles.linkButton} to="/gestures">
+                      {t('reader.openGestures')}
+                    </Link>
+                    <Link className={styles.linkButton} to="/training">
+                      <GraduationCap aria-hidden="true" />
+                      {t('reader.openTraining')}
+                    </Link>
+                  </div>
+                </section>
+              ) : null}
+
               <CaptionView
                 lines={captionLines}
                 settings={captions}
@@ -1162,6 +1328,8 @@ function modeNoteKey(mode: ReaderMode): MessageKey {
       return 'reader.twoHandNote'
     case 'sequence':
       return 'reader.sequenceNote'
+    case 'gesture':
+      return 'reader.gestureNote'
   }
 }
 

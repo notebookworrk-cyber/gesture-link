@@ -18,6 +18,7 @@ export type PredictionSource =
   | 'two-hand'
   | 'number'
   | 'number-sequence'
+  | 'gesture'
 
 export interface RecognitionCandidate {
   /** Stable key for the predicted sign, empty when nothing is recognised. */

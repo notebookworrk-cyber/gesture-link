@@ -9,6 +9,7 @@ import {
   Image,
   PenLine,
   Settings,
+  Sparkles,
 } from 'lucide-react'
 import type { MessageKey } from '@/localization/locales/en'
 
@@ -41,6 +42,12 @@ export const navigation: NavGroup[] = [
         labelKey: 'nav.dictionary',
         titleKey: 'page.dictionary.title',
         icon: BookOpen,
+      },
+      {
+        to: '/gestures',
+        labelKey: 'nav.gestures',
+        titleKey: 'page.gestures.title',
+        icon: Sparkles,
       },
     ],
   },
