@@ -153,6 +153,21 @@
   color: var(--text-3);
 }
 
+.sequenceValue {
+  margin: 0;
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-display);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.12em;
+  line-height: 1.05;
+  word-break: break-all;
+}
+
+.sequenceValue[data-empty='true'] {
+  color: var(--text-3);
+}
+
 .signHint {
   color: var(--text-3);
   font-size: var(--fs-2xs);

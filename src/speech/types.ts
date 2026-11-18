@@ -65,7 +65,7 @@ export function eventToSpeech(
   return {
     id: `sp_${event.id}_${source}`,
     recognitionId: event.id,
-    text: event.text,
+    text: event.speechText ?? event.text,
     source,
     lang: options.lang,
     voiceName: options.voiceName ?? null,

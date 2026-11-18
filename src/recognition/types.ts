@@ -11,12 +11,23 @@ export type RecognitionPhase =
   | 'waiting_for_release'
 
 /** Where a prediction came from. Raw predictions are never events. */
-export type PredictionSource = 'count' | 'shape' | 'model' | 'two-hand' | 'number'
+export type PredictionSource =
+  | 'count'
+  | 'shape'
+  | 'model'
+  | 'two-hand'
+  | 'number'
+  | 'number-sequence'
 
 export interface RecognitionCandidate {
   /** Stable key for the predicted sign, empty when nothing is recognised. */
   key: string
   text: string
+  /**
+   * Optional spoken form. Number sequences use it to speak "1 2 3" when the
+   * user asked for digit-by-digit output while the screen still shows 123.
+   */
+  speechText?: string
   confidence: number
   source: PredictionSource
   /** Which hands produced this prediction. */
@@ -28,6 +39,8 @@ export interface RecognitionEvent {
   id: string
   key: string
   text: string
+  /** Spoken form when it differs from the displayed text. */
+  speechText?: string
   confidence: number
   source: PredictionSource
   hands: HandSlot[]

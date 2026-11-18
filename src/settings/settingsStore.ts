@@ -15,6 +15,7 @@ export type ProcessingQuality = 'low' | 'balanced' | 'high'
 export type DelegatePreference = 'auto' | 'gpu' | 'cpu'
 export type RecognitionPreset = 'beginner' | 'balanced' | 'responsive'
 export type NumberOperation = 'independent' | 'addition' | 'subtraction' | 'concatenation'
+export type NumberSpeechFormat = 'whole' | 'digits'
 export type SpeechMode = 'manual' | 'word' | 'sentence' | 'auto'
 
 export interface AppearanceSettings {
@@ -91,6 +92,10 @@ export interface RecognitionSettingsState {
   numberOperation: NumberOperation
   motionSmoothing: number
   windowMs: number
+  /* Number sequence mode. Kept separate from the two-hand number operations. */
+  sequenceTimeoutMs: number
+  sequenceManualConfirm: boolean
+  sequenceSpeechFormat: NumberSpeechFormat
 }
 
 /** Speech output controls; only committed recognition events can be spoken. */
@@ -244,6 +249,9 @@ export const defaultRecognition: RecognitionSettingsState = {
   numberOperation: 'independent',
   motionSmoothing: 0.5,
   windowMs: 1100,
+  sequenceTimeoutMs: 1500,
+  sequenceManualConfirm: false,
+  sequenceSpeechFormat: 'whole',
 }
 
 export const defaultSpeech: SpeechSettingsState = {

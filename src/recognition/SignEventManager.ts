@@ -78,6 +78,7 @@ export class SignEventManager {
       id,
       key: candidate.key,
       text: candidate.text,
+      speechText: candidate.speechText,
       confidence: candidate.confidence,
       source: candidate.source,
       hands: candidate.hands,

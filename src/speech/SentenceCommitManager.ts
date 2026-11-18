@@ -15,13 +15,13 @@ export class SentenceCommitManager {
   flush(): { text: string; events: RecognitionEvent[] } | null {
     if (this.words.length === 0) return null
     const events = [...this.words]
-    const text = events.map((event) => event.text).join(' ')
+    const text = events.map((event) => event.speechText ?? event.text).join(' ')
     this.words = []
     return { text, events }
   }
 
   get sentence(): string {
-    return this.words.map((event) => event.text).join(' ')
+    return this.words.map((event) => event.speechText ?? event.text).join(' ')
   }
 
   get size(): number {

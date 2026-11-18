@@ -1,4 +1,6 @@
 import type { RecognitionSettingsState } from '@/settings/settingsStore'
+import type { DigitTrackerOptions } from './DigitEventTracker'
+import type { SequenceOptions } from './NumberSequenceComposer'
 import type { TwoHandTrackerOptions } from './TwoHandTracker'
 import type { HandSlot, RecognitionSettings, TwoHandUpdate } from './types'
 
@@ -23,6 +25,25 @@ export function trackerOptionsFrom(
   mirrorLabels: boolean,
 ): TwoHandTrackerOptions {
   return { mirrorLabels, handLossMs: settings.handLossMs }
+}
+
+/** Digit events reuse the recognition stability/release/confidence settings. */
+export function digitOptionsFrom(settings: RecognitionSettingsState): DigitTrackerOptions {
+  return {
+    stabilityMs: settings.stabilityMs,
+    releaseMs: settings.releaseMs,
+    minConfidence: settings.minConfidence,
+    duplicateSuppression: settings.duplicateSuppression,
+  }
+}
+
+export function sequenceOptionsFrom(settings: RecognitionSettingsState): SequenceOptions {
+  return {
+    timeoutMs: settings.sequenceTimeoutMs,
+    speechFormat: settings.sequenceSpeechFormat,
+    manualConfirm: settings.sequenceManualConfirm,
+    maxDigits: 16,
+  }
 }
 
 export type PalmPoint = { x: number; y: number }

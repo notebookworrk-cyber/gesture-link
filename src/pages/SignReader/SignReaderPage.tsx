@@ -23,8 +23,10 @@ import type { SpeechState } from '@/speech/types'
 import type { CaptionLine } from '@/captions/types'
 import { localeMeta, useI18n } from '@/localization/i18n'
 import type { MessageKey } from '@/localization/locales/en'
-import { palmMotion, palmPoints, recognitionSettingsFrom, trackerOptionsFrom } from '@/recognition/config'
+import { palmMotion, palmPoints, digitOptionsFrom, recognitionSettingsFrom, sequenceOptionsFrom, trackerOptionsFrom } from '@/recognition/config'
 import { SignEventManager } from '@/recognition/SignEventManager'
+import { DigitEventTracker } from '@/recognition/DigitEventTracker'
+import { NumberSequenceComposer, type SequenceFinal, type SequenceState } from '@/recognition/NumberSequenceComposer'
 import { composeNumbers, type Composition } from '@/recognition/NumberComposer'
 import { NumberRecognizer, type TwoHandNumbers } from '@/recognition/NumberRecognizer'
 import { classifyTwoHand } from '@/recognition/TwoHandSignClassifier'
@@ -53,6 +55,18 @@ import { useVisionStatus } from '@/vision/visionStatus'
 import type { StaticGestureId } from '@/vision/types'
 import { ReaderInspector } from './ReaderInspector'
 import styles from './signreader.module.css'
+
+const EMPTY_SEQUENCE: SequenceState = {
+  digits: [],
+  text: '',
+  slot: null,
+  finalised: false,
+  lastDigitAt: null,
+  progress: 0,
+  confidence: 0,
+  sequenceId: '',
+  length: 0,
+}
 
 export function SignReaderPage() {
   const { t, formatNumber, formatDate } = useI18n()
@@ -99,6 +113,7 @@ export function SignReaderPage() {
     bothKnown: false,
   }))
   const [composition, setComposition] = useState<Composition | null>(null)
+  const [sequence, setSequence] = useState<SequenceState>(EMPTY_SEQUENCE)
   const [speechState, setSpeechState] = useState<SpeechState>({
     speaking: false,
     paused: false,
@@ -126,6 +141,15 @@ export function SignReaderPage() {
   const windowRef = useRef(new SignWindowBuffer())
   const twoHandBufferRef = useRef(new SignWindowBuffer())
   const numbersRef = useRef(new NumberRecognizer())
+  const digitsRef = useRef<DigitEventTracker | null>(null)
+  if (!digitsRef.current) {
+    digitsRef.current = new DigitEventTracker(digitOptionsFrom(recognition))
+  }
+  const sequenceRef = useRef<NumberSequenceComposer | null>(null)
+  if (!sequenceRef.current) {
+    sequenceRef.current = new NumberSequenceComposer(sequenceOptionsFrom(recognition))
+  }
+  const sequenceSignatureRef = useRef('')
   const operationRef = useRef<NumberOperation>(recognition.numberOperation)
   operationRef.current = recognition.numberOperation
   const speechEngineRef = useRef<ReturnType<typeof getSpeechEngine>>(null)
@@ -177,7 +201,11 @@ export function SignReaderPage() {
         labelId: event.key,
         confidence: event.confidence,
         mode:
-          event.source === 'two-hand' || event.source === 'number' ? 'model' : event.source,
+          event.source === 'number-sequence'
+            ? 'number'
+            : event.source === 'two-hand' || event.source === 'number'
+              ? 'model'
+              : event.source,
         at: event.committedAt,
       }
       setHistory((current) => [entry, ...current].slice(0, 40))
@@ -217,6 +245,23 @@ export function SignReaderPage() {
     if (!manager) return
     return manager.subscribe((event) => commit(event))
   }, [commit])
+
+  /** A finalised number sequence is committed as one recognition event. */
+  const commitSequence = useCallback((final: SequenceFinal, at: number) => {
+    const manager = eventsRef.current
+    if (!manager) return
+    manager.commitManual(
+      {
+        key: `sequence:${final.sequenceId}:${final.text}`,
+        text: final.text,
+        speechText: final.speechText,
+        confidence: final.confidence,
+        source: 'number-sequence',
+        hands: [final.slot],
+      },
+      at,
+    )
+  }, [])
 
   useEffect(() => {
     const engine = speechEngineRef.current
@@ -260,7 +305,31 @@ export function SignReaderPage() {
         let readingResult: ReaderReading
         let candidate: RecognitionCandidate | null = null
 
-        if (currentMode === 'number') {
+        if (currentMode === 'sequence') {
+          const commits = digitsRef.current?.update(numberState, frame.timestamp) ?? []
+          for (const commit of commits) sequenceRef.current?.push(commit)
+          const final = sequenceRef.current?.tick(frame.timestamp) ?? null
+          if (final) commitSequence(final, frame.timestamp)
+          const state = sequenceRef.current?.snapshot(frame.timestamp) ?? EMPTY_SEQUENCE
+          // The panel updates on meaningful change only; the camera loop runs
+          // at 15-30 fps and must not re-render on every identical frame.
+          const signature = `${state.text}|${state.slot ?? ''}|${state.finalised}|${state.length}|${Math.round(
+            state.progress * 10,
+          )}`
+          if (signature !== sequenceSignatureRef.current) {
+            sequenceSignatureRef.current = signature
+            setSequence(state)
+          }
+          readingResult =
+            state.length === 0
+              ? { key: 'none', text: '', confidence: 0, unknown: true }
+              : {
+                  key: `sequence:${state.sequenceId}:${state.text}`,
+                  text: state.text,
+                  confidence: state.confidence,
+                  unknown: false,
+                }
+        } else if (currentMode === 'number') {
           readingResult = composed.incomplete
             ? { key: 'none', text: '', confidence: 0, unknown: true }
             : {
@@ -333,22 +402,31 @@ export function SignReaderPage() {
           readingResult = readFrame(currentMode, hand, modelResult)
         }
 
-        if (!candidate) {
-          candidate = readingResult.unknown
-            ? null
-            : {
-                key: readingResult.key,
-                text: readingResult.text,
-                confidence: readingResult.confidence,
-                source: currentMode === 'model' ? 'model' : currentMode,
-                hands: update.visible,
-              }
-        }
         setReading(readingResult)
-        manager.update(candidate, motion, frame.timestamp, {
-          lost: update.lost,
-          latencyMs: frame.inferenceMs,
-        })
+        if (currentMode === 'sequence') {
+          // Digits are committed through commitSequence above. Feeding the
+          // live buffer to the hand segmenter would create a second event.
+          manager.update(null, motion, frame.timestamp, {
+            lost: update.lost,
+            latencyMs: frame.inferenceMs,
+          })
+        } else {
+          if (!candidate) {
+            candidate = readingResult.unknown
+              ? null
+              : {
+                  key: readingResult.key,
+                  text: readingResult.text,
+                  confidence: readingResult.confidence,
+                  source: currentMode === 'model' ? 'model' : currentMode,
+                  hands: update.visible,
+                }
+          }
+          manager.update(candidate, motion, frame.timestamp, {
+            lost: update.lost,
+            latencyMs: frame.inferenceMs,
+          })
+        }
         const debug = manager.debug
         setPhase(debug.phase)
         setStabilization(debug.stabilization)
@@ -374,6 +452,10 @@ export function SignReaderPage() {
     eventsRef.current?.reset()
     trackerRef.current?.reset()
     numbersRef.current.reset()
+    digitsRef.current?.reset()
+    sequenceRef.current?.reset()
+    sequenceSignatureRef.current = ''
+    setSequence(EMPTY_SEQUENCE)
     windowRef.current.reset()
     twoHandBufferRef.current.reset()
     palmRef.current = {}
@@ -392,6 +474,8 @@ export function SignReaderPage() {
   useEffect(() => {
     eventsRef.current?.configure(recognitionSettingsFrom(recognition))
     trackerRef.current?.configure(trackerOptionsFrom(recognition, cameraMirror))
+    digitsRef.current?.configure(digitOptionsFrom(recognition))
+    sequenceRef.current?.configure(sequenceOptionsFrom(recognition))
     windowRef.current.reset()
     palmRef.current = {}
   }, [recognition, cameraMirror])
@@ -505,6 +589,7 @@ export function SignReaderPage() {
     { value: 'model' as const, label: t('reader.modeModel') },
     { value: 'number' as const, label: t('reader.modeNumber') },
     { value: 'two-hand' as const, label: t('reader.modeTwoHand') },
+    { value: 'sequence' as const, label: t('reader.modeSequence') },
   ]
 
   const confirmNumber = useCallback(() => {
@@ -520,6 +605,61 @@ export function SignReaderPage() {
       Date.now(),
     )
   }, [composition])
+
+  const sequenceBackspace = useCallback(() => {
+    const composer = sequenceRef.current
+    if (!composer) return
+    const now = Date.now()
+    composer.backspace(now)
+    sequenceSignatureRef.current = ''
+    setSequence(composer.snapshot(now))
+  }, [])
+
+  const sequenceClear = useCallback(() => {
+    sequenceRef.current?.reset()
+    digitsRef.current?.reset()
+    sequenceSignatureRef.current = ''
+    setSequence(EMPTY_SEQUENCE)
+  }, [])
+
+  const sequenceConfirm = useCallback(() => {
+    const composer = sequenceRef.current
+    if (!composer) return
+    const now = Date.now()
+    const final = composer.confirm(now)
+    if (!final) return
+    commitSequence(final, now)
+    sequenceSignatureRef.current = ''
+    setSequence(composer.snapshot(now))
+  }, [commitSequence])
+
+  const sequenceSpeak = useCallback(() => {
+    const state = sequenceRef.current?.snapshot(Date.now())
+    const engine = speechEngineRef.current
+    const manager = speechEventsRef.current
+    if (!state?.text || !engine || !manager) return
+    const at = Date.now()
+    const speechEvent = manager.manual({
+      id: `seq_${at.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      key: 'number-sequence',
+      text: state.text,
+      speechText:
+        recognition.sequenceSpeechFormat === 'digits'
+          ? state.digits.join(' ')
+          : state.text,
+      confidence: 1,
+      source: 'number-sequence',
+      hands: [],
+      startedAt: at,
+      committedAt: at,
+      durationMs: 0,
+    })
+    setNotice(
+      speechEvent && engine.enqueue(speechEvent)
+        ? t('reader.spoken')
+        : t('reader.speechUnavailable'),
+    )
+  }, [recognition.sequenceSpeechFormat, t])
 
   const inspector = (
     <ReaderInspector
@@ -717,6 +857,158 @@ export function SignReaderPage() {
                 </section>
               ) : null}
 
+              {mode === 'sequence' ? (
+                <section className={styles.card} aria-label={t('reader.sequencePanel')}>
+                  <div className={styles.cardHead}>
+                    <h2>{t('reader.sequencePanel')}</h2>
+                    <span className={styles.state} data-live={sequence.finalised}>
+                      {sequence.length === 0
+                        ? t('reader.sequenceWaiting')
+                        : sequence.finalised
+                          ? t('reader.sequenceComplete')
+                          : t('reader.sequenceBuilding')}
+                    </span>
+                  </div>
+
+                  <p
+                    className={styles.sequenceValue}
+                    data-empty={sequence.length === 0}
+                    aria-live="polite"
+                  >
+                    {sequence.length === 0 ? '—' : sequence.text}
+                  </p>
+
+                  <div className={styles.confidence}>
+                    <div className={styles.confidenceHead}>
+                      <span>{t('reader.sequenceTimer')}</span>
+                      <span className="mono">
+                        {formatNumber(Math.round(sequence.progress * 100))}%
+                      </span>
+                    </div>
+                    <div className={styles.meter} role="presentation">
+                      <span style={{ width: `${Math.round(sequence.progress * 100)}%` }} />
+                    </div>
+                  </div>
+
+                  <dl className={styles.detailList}>
+                    <div>
+                      <dt>{t('reader.leftHand')}</dt>
+                      <dd className="mono">
+                        {numbers.left.known ? numbers.left.value : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.rightHand')}</dt>
+                      <dd className="mono">
+                        {numbers.right.known ? numbers.right.value : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.sequenceSource')}</dt>
+                      <dd>
+                        {sequence.slot
+                          ? t(
+                              sequence.slot === 'left'
+                                ? 'reader.leftHand'
+                                : 'reader.rightHand',
+                            )
+                          : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.sequenceTimeout')}</dt>
+                      <dd>
+                        <SelectControl
+                          ariaLabel={t('reader.sequenceTimeout')}
+                          value={String(recognition.sequenceTimeoutMs)}
+                          onChange={(value) =>
+                            useSettings
+                              .getState()
+                              .setRecognition({ sequenceTimeoutMs: Number(value) })
+                          }
+                          options={[1000, 1500, 2500, 4000].map((ms) => ({
+                            value: String(ms),
+                            label: t('reader.sequenceSeconds', {
+                              value: formatNumber(ms / 1000),
+                            }),
+                          }))}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.sequenceSpeechFormat')}</dt>
+                      <dd>
+                        <SelectControl
+                          ariaLabel={t('reader.sequenceSpeechFormat')}
+                          value={recognition.sequenceSpeechFormat}
+                          onChange={(value) =>
+                            useSettings.getState().setRecognition({
+                              sequenceSpeechFormat: value as 'whole' | 'digits',
+                            })
+                          }
+                          options={[
+                            { value: 'whole', label: t('reader.sequenceSpeechWhole') },
+                            { value: 'digits', label: t('reader.sequenceSpeechDigits') },
+                          ]}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.sequenceManual')}</dt>
+                      <dd>
+                        <Toggle
+                          checked={recognition.sequenceManualConfirm}
+                          onChange={(value) =>
+                            useSettings
+                              .getState()
+                              .setRecognition({ sequenceManualConfirm: value })
+                          }
+                          label={t('reader.sequenceManual')}
+                        />
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className={styles.cardActions}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={sequence.length === 0}
+                      onClick={sequenceBackspace}
+                    >
+                      {t('reader.sequenceRemove')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={sequence.length === 0}
+                      onClick={sequenceClear}
+                    >
+                      {t('reader.sequenceClear')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={sequence.length === 0 || sequence.finalised}
+                      onClick={sequenceConfirm}
+                    >
+                      {t('reader.sequenceConfirm')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={<Volume2 aria-hidden="true" />}
+                      disabled={sequence.length === 0}
+                      onClick={sequenceSpeak}
+                    >
+                      {t('reader.sequenceSpeak')}
+                    </Button>
+                  </div>
+
+                  <p className={styles.note}>{t('reader.sequenceHint')}</p>
+                </section>
+              ) : null}
+
               <CaptionView
                 lines={captionLines}
                 settings={captions}
@@ -868,6 +1160,8 @@ function modeNoteKey(mode: ReaderMode): MessageKey {
       return 'reader.numberNote'
     case 'two-hand':
       return 'reader.twoHandNote'
+    case 'sequence':
+      return 'reader.sequenceNote'
   }
 }
 
