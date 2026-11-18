@@ -204,6 +204,13 @@ export function CameraPreview({ showLandmarks, compact = false, className }: Cam
           <i aria-hidden="true" />
           {t(state.key)}
         </span>
+        {isLive ? (
+          <span className={styles.perf} data-slow={inferenceMs > 40}>
+            {formatNumber(fps)} fps · {formatNumber(inferenceMs)} ms
+            {processingWidth > 0 ? ` · ${formatNumber(processingWidth)}px` : ''}
+            {delegate ? ` · ${delegate === 'gpu' ? 'GPU' : 'CPU'}` : ''}
+          </span>
+        ) : null}
       </div>
 
       <div className={styles.trackingStrip} aria-label={t('vision.trackingIndicators')}>

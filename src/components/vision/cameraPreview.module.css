@@ -64,6 +64,18 @@
   background: var(--danger);
 }
 
+.perf {
+  order: 3;
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+
+.perf[data-slow='true'] {
+  color: var(--warning);
+}
+
 .trackingStrip {
   display: flex;
   flex-wrap: wrap;
