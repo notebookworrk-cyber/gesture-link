@@ -91,6 +91,21 @@ const FACE_TEXT_KEY: Record<FaceGestureId, MessageKey> = {
 /** Neutral samples a calibration pass needs before it can be stored. */
 const FACE_CALIBRATION_SAMPLES = 24
 
+/** Compact identities so a 30 Hz frame loop only publishes real changes. */
+function readingSignature(value: ReaderReading): string {
+  return `${value.key}|${value.text}|${Math.round(value.confidence * 100)}|${value.unknown ? 1 : 0}`
+}
+
+function compositionSignature(value: Composition | null): string {
+  return value ? `${value.text}|${value.operation}|${value.incomplete ? 1 : 0}` : ''
+}
+
+function numberSignature(value: TwoHandNumbers): string {
+  const hand = (reading: TwoHandNumbers['left']) =>
+    `${reading.known ? reading.value : 'x'}:${Math.round(reading.confidence * 20)}`
+  return `${hand(value.left)}|${hand(value.right)}|${value.bothKnown ? 1 : 0}`
+}
+
 export function SignReaderPage() {
   const { t, formatNumber, formatDate } = useI18n()
   const engine = getVisionEngine()
@@ -191,6 +206,25 @@ export function SignReaderPage() {
   const calibratorRef = useRef<FaceCalibrator | null>(null)
   const tRef = useRef(t)
   tRef.current = t
+  const readingSignatureRef = useRef('')
+  const numbersSignatureRef = useRef('')
+  const compositionSignatureRef = useRef('')
+  const debugSignatureRef = useRef('')
+
+  const publishReading = useCallback((value: ReaderReading) => {
+    const signature = readingSignature(value)
+    if (signature === readingSignatureRef.current) return
+    readingSignatureRef.current = signature
+    setReading(value)
+  }, [])
+
+  const publishDebug = useCallback((nextPhase: RecognitionPhase, value: number) => {
+    const signature = `${nextPhase}|${Math.round(value * 100)}`
+    if (signature === debugSignatureRef.current) return
+    debugSignatureRef.current = signature
+    setPhase(nextPhase)
+    setStabilization(value)
+  }, [])
   const operationRef = useRef<NumberOperation>(recognition.numberOperation)
   operationRef.current = recognition.numberOperation
   const speechEngineRef = useRef<ReturnType<typeof getSpeechEngine>>(null)
@@ -374,8 +408,16 @@ export function SignReaderPage() {
         // independent per-hand value instead of silently picking one hand.
         const numberState = numbersRef.current.update(update, frame.timestamp)
         const composed = composeNumbers(numberState, operationRef.current)
-        setNumbers(numberState)
-        setComposition(composed)
+        const numbersKey = numberSignature(numberState)
+        if (numbersKey !== numbersSignatureRef.current) {
+          numbersSignatureRef.current = numbersKey
+          setNumbers(numberState)
+        }
+        const compositionKey = compositionSignature(composed)
+        if (compositionKey !== compositionSignatureRef.current) {
+          compositionSignatureRef.current = compositionKey
+          setComposition(composed)
+        }
 
         const hand = update.right?.reading ?? update.left?.reading ?? null
         const currentMode = modeRef.current
@@ -545,14 +587,14 @@ export function SignReaderPage() {
                 source: 'number',
                 hands: ['left', 'right'],
               }
-          setReading(readingResult)
+          publishReading(readingResult)
         } else if (currentMode === 'two-hand') {
           const vector = twoHandFrameFromUpdate(update)
           const window = twoHandBufferRef.current.push(frame.timestamp, vector)
           if (!window) {
             readingResult = { key: 'none', text: '', confidence: 0, unknown: true }
-            setReading(readingResult)
-            setPhase('idle')
+            publishReading(readingResult)
+            publishDebug('idle', 0)
             return
           }
           const prediction =
@@ -568,7 +610,7 @@ export function SignReaderPage() {
                   confidence: prediction.confidence,
                   unknown: false,
                 }
-          setReading(readingResult)
+          publishReading(readingResult)
           candidate = readingResult.unknown
             ? null
             : {
@@ -585,7 +627,7 @@ export function SignReaderPage() {
           const window = buffer.push(frame.timestamp, vector)
           if (!window) {
             if (!hand) {
-              setReading({ key: 'none', text: '', confidence: 0, unknown: true })
+              publishReading({ key: 'none', text: '', confidence: 0, unknown: true })
             }
             return
           }
@@ -600,7 +642,7 @@ export function SignReaderPage() {
           readingResult = readFrame(currentMode, hand, modelResult)
         }
 
-        setReading(readingResult)
+        publishReading(readingResult)
         if (currentMode === 'sequence' || currentMode === 'face') {
           // Digits and face gestures are committed through their own tracker.
           // The neutral update re-arms duplicate suppression after release.
@@ -626,10 +668,9 @@ export function SignReaderPage() {
           })
         }
         const debug = manager.debug
-        setPhase(debug.phase)
-        setStabilization(debug.stabilization)
+        publishDebug(debug.phase, debug.stabilization)
       }),
-    [engine],
+    [engine, publishDebug, publishReading],
   )
 
   // Two-hand modes cannot work if the engine is capped at one hand. Enable the
@@ -670,6 +711,10 @@ export function SignReaderPage() {
     windowRef.current.reset()
     twoHandBufferRef.current.reset()
     palmRef.current = {}
+    readingSignatureRef.current = ''
+    numbersSignatureRef.current = ''
+    compositionSignatureRef.current = ''
+    debugSignatureRef.current = ''
     setPhase('idle')
   }, [mode])
 

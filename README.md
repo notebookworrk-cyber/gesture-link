@@ -139,11 +139,15 @@ only network requests are the optional CDN-first model fetch described above.
   webcam session; the automated checks cannot supply a hand or a face.
 - Two-handed signs use only the second hand's offset and presence.
 - No translation model; bilingual captions stay single-line without one.
-- The main JS chunk is about 1.27 MB (387 kB gzip) and exceeds Vite's default
+- The main JS chunk is about 1.30 MB (395 kB gzip) and exceeds Vite's default
   900 kB warning; route-level code splitting is still pending.
 - Number sequences read geometric digits 0–5 only; 6–9 need trained labels.
   Real-hand timing, wave/nod amplitudes and blendshape thresholds are not
   measured yet; see the phase-specific reports.
+- If frames feel slow, use Settings → Performance: keep **Adaptive** on, pick
+  a lower **Quality**, and turn Hand tracking **Pose** off if you do not need
+  shoulder-relative features. The preview reports real fps, inference time and
+  delegate; no speed is promised without measuring your machine.
 
 ## Licence
 

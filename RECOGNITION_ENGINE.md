@@ -38,8 +38,16 @@ is dropped rather than queued. Hand landmarks are produced every processed
 frame; the face landmarker runs on every second frame and its `FaceReading`
 object is reused on skipped frames. The reader compares object identity and
 only feeds a new face reading to the face detector, so a reused frame cannot
-be counted twice. The landmarker loads lazily and reports the delegate that
-actually ran; no delegate is assumed.
+be counted twice. The optional 8 Hz pose pass runs **after** hand results are
+delivered, so it never delays a hand frame; its shoulder frame is used by the
+next frame's normalisation. The landmarker loads lazily and reports the
+delegate that actually ran; no delegate is assumed.
+
+Frame cost is also bounded by adaptive inference width: a 12-frame warm-up,
+a 3 s cooldown and an urgent step-down after three consecutive slow reports.
+Widths only decrease. Per-frame allocations are kept out of the hot path:
+landmark history is recorded only when a consumer calls `historyFor()`, and
+the landmark arrays returned by the detector are not copied.
 
 `TwoHandTracker` assigns stable physical slots. Identity comes from matched
 position, not MediaPipe's handedness label, so a label flip cannot reset

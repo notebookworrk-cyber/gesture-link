@@ -68,14 +68,38 @@ failure; duplicate prevention was fixed in the segmenter and suppressor.
 ```bash
 npm run typecheck        # tsc -b --pretty false — clean
 npm run lint             # eslint src tests scripts — clean
-npx vitest run           # 36 files, 305 tests — all passing
+npx vitest run           # 37 files, 312 tests — all passing
 npm run build            # tsc -b && vite build — success
 ```
 
-The production main chunk is about **1,268 kB (gzip ~387 kB)**. Vite's
+The production main chunk is about **1,301 kB (gzip ~395 kB)**. Vite's
 "chunks larger than 900 kB" warning is pre-existing and is not a failure;
 route-level code splitting is still pending. No test was reported as passing
 without being run.
+
+## Latency pass (after the 5.0 release commit)
+
+A follow-up pass targeted frame responsiveness without changing recognition
+thresholds:
+
+- `VisionEngine` now runs the optional 8 Hz pose pass after hand frames have
+  been delivered. The shoulder frame is one frame old for normalisation, which
+  is fine because it changes slowly; hand landmarks are no longer held up by a
+  second model.
+- `src/vision/adaptiveQuality.ts` makes downscaling responsive: 12-frame
+  warm-up, 3 s cooldown, and an urgent step-down after three consecutive
+  inference reports over 70 ms. The pure decision function has 7 unit tests.
+- The per-frame `worldLandmarks` copy was removed, and landmark history is
+  recorded only once `historyFor()` is called by a consumer.
+- `CameraPreview` reuses its slot map, publishes indicator state only when a
+  value changes, reads canvas bounds from a `ResizeObserver`, and skips overlay
+  drawing while landmarks are hidden.
+- `SignReaderPage` publishes numbers, composition, reading and debug state
+  through signature-gated helpers instead of on every frame.
+
+Gates after this pass: typecheck clean, lint clean, **312 tests in 37 files**,
+production build successful. No fps or latency number is claimed: that needs a
+real webcam on the target machine.
 
 ## Verification boundary
 

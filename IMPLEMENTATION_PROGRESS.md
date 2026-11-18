@@ -36,7 +36,8 @@ Status key:
 | Whole-number vs digit-by-digit speech | Done (unit) | `speechText` on the finalised event; `tests/eventBus.test.ts`, `tests/numberSequence.test.ts`. |
 | All visible strings in six locales | Done (build) | 19 + 48 + 32 + 3 locale keys added per locale; `tests/i18n.test.ts` checks key sets and placeholders. |
 | Every new interactive control does real work | Done (build) | Reviewed in reader panels and gesture library; no placeholder recognition or fake confidence. |
-| typecheck, tests, lint, build | Done (build) | 36 files / 305 tests, clean typecheck and lint, successful build. |
+| typecheck, tests, lint, build | Done (build) | 37 files / 312 tests, clean typecheck and lint, successful build. |
+| Frame-loop latency pass | Done (build + unit) | Pose pass deferred after hand delivery, urgent adaptive downscaling (7 tests), fewer per-frame allocations, signature-gated React state, cached overlay bounds. No measured speed claim until a real webcam session. |
 | Honest docs, no untested accuracy claims | Done (build) | Seven reports; all real-camera items explicitly marked hardware pending. |
 
 ## Still open
@@ -44,7 +45,7 @@ Status key:
 | Item | Status |
 | --- | --- |
 | Real-hand accuracy, wave timing, nod/shake amplitude, blink vs deliberate closure, real voice playback | Hardware pending — user webcam/browser session required. |
-| Route-level code splitting for the ~1.27 MB main chunk | Pre-existing, not fixed in 5.0. |
+| Route-level code splitting for the ~1.30 MB main chunk | Pre-existing, not fixed in 5.0. |
 | Caption size/font/colour controls in Settings, keyboard shortcut overlay, recorded-landmark replay | Pre-existing gaps listed in `FEATURE_STATUS.md`. |
 | JSON landmark replay harness for reproducible hardware regressions | Not built. |
 

@@ -1,4 +1,4 @@
-﻿import type { HandSlot, RecognitionCandidate } from '@/recognition/types'
+import type { HandSlot, RecognitionCandidate } from '@/recognition/types'
 import { countFingers } from '@/signs/reader'
 import type { HandReading } from '@/vision/types'
 import { HELLO_ID, type GestureDefinition } from './definitions'

@@ -37,6 +37,11 @@ export interface OverlayOptions {
   slots?: Map<string, HandSlot>
   /** Draw left/right labels, palm markers and the recognition boundary. */
   showHandDetails?: boolean
+  /**
+   * Pre-measured CSS bounds. Passing a cached size avoids a forced layout on
+   * every video frame; the caller refreshes it from a ResizeObserver.
+   */
+  bounds?: { width: number; height: number }
 }
 
 let accentCache: { key: string; value: string } = { key: '', value: '#3edc9b' }
@@ -68,7 +73,7 @@ export function drawHandOverlay(
   options: OverlayOptions,
 ): void {
   const context = canvas.getContext('2d')
-  const rect = canvas.getBoundingClientRect()
+  const rect = options.bounds ?? canvas.getBoundingClientRect()
   if (!context || rect.width === 0 || rect.height === 0) return
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2)

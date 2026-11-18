@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { GraduationCap, Hand, Plus, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'

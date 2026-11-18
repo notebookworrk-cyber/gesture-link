@@ -21,6 +21,7 @@ import {
 } from './geometry'
 import { PROCESSING_WIDTH, type FaceReading, type FrameReading, type HandReading, type Handedness, type Landmark, type PoseReading, type StaticGestureId, type VisionConfig } from './types'
 import { defaultVisionConfig, cameraNeedsRestart, trackerNeedsReload } from './config'
+import { nextAdaptiveState } from './adaptiveQuality'
 import { useVisionStatus, type VisionErrorCode } from './visionStatus'
 
 type FrameListener = (frame: FrameReading) => void
@@ -38,8 +39,11 @@ export interface HandHistorySample {
 const STATUS_INTERVAL_MS = 250
 const LOW_POWER_INTERVAL_MS = 1000 / 15
 const ADAPTIVE_INFERENCE_BUDGET_MS = 42
-const ADAPTIVE_COOLDOWN_MS = 6000
-const ADAPTIVE_WARMUP_FRAMES = 30
+/** Several consecutive frames this slow skip the cooldown: that is real lag. */
+const ADAPTIVE_URGENT_BUDGET_MS = 70
+const ADAPTIVE_URGENT_FRAMES = 3
+const ADAPTIVE_COOLDOWN_MS = 3000
+const ADAPTIVE_WARMUP_FRAMES = 12
 const RELEASE_GRACE_MS = 1200
 const RECONFIGURE_DEBOUNCE_MS = 300
 const ALL_PROCESSING_WIDTHS = [640, 480, 320]
@@ -74,6 +78,8 @@ export class VisionEngine {
   private readonly identity = new HandIdentityTracker()
   private readonly diagnostics = new TrackingDiagnostics()
   private readonly history = new Map<string, TemporalBuffer<HandHistorySample>>()
+  /** Landmark history is only recorded once a caller asks for it. */
+  private historyEnabled = false
   private faceWanted = false
   private faceReadings: FaceReading[] = []
   private poseWanted = true
@@ -104,6 +110,7 @@ export class VisionEngine {
   private framesThisRun = 0
   private adaptiveWidth = PROCESSING_WIDTH[defaultVisionConfig.performance.quality]
   private adaptiveCooldownUntil = 0
+  private adaptiveSlowFrames = 0
 
   private readonly smoothers = new Map<string, LandmarkSmoother>()
   private readonly machines = new Map<string, GestureStateMachine>()
@@ -215,11 +222,13 @@ export class VisionEngine {
     if (previous.tracking.smoothing !== next.tracking.smoothing) this.resetSmoothers()
     if (previous.performance.quality !== next.performance.quality) {
       this.adaptiveWidth = PROCESSING_WIDTH[next.performance.quality]
+      this.adaptiveSlowFrames = 0
       this.lastInference = 0
       this.framesThisRun = 0
     }
     if (!next.performance.adaptive) {
       this.adaptiveWidth = PROCESSING_WIDTH[next.performance.quality]
+      this.adaptiveSlowFrames = 0
     }
     for (const machine of this.machines.values()) machine.configure(this.machineConfig())
 
@@ -355,8 +364,10 @@ export class VisionEngine {
     return this.calibration
   }
 
-  /** Rolling landmark history for one stable hand id. */
+  /** Rolling landmark history for one stable hand id. Asking for it turns
+   *  recording on from that point; normal reader frames skip the copies. */
   historyFor(handId: string): HandHistorySample[] {
+    this.historyEnabled = true
     return this.history.get(handId)?.entries() ?? []
   }
 
@@ -630,7 +641,9 @@ export class VisionEngine {
     // Pose runs on its own cadence: hands need every frame, the shoulder frame
     // does not. A pose pass never delays the hand pass for longer than one
     // frame, because both read the same canvas.
-    const poseMs = this.posePass(canvas, this.lastTimestamp)
+    // Hand inference runs first: its landmarks drive every interactive path.
+    // Pose is deferred until after listeners (see below) so its 8 Hz pass never
+    // adds latency to a hand frame.
     const result = this.tracker.detect(canvas, this.lastTimestamp)
     this.frameCount += 1
     this.framesThisRun += 1
@@ -650,6 +663,7 @@ export class VisionEngine {
     }
     const faces = this.faceReadings
 
+    let handInferenceMs = 0
     if (result) {
       const handCount = Math.min(result.landmarks.length, this.config.tracking.maxHands)
       const ids = this.identity.assign(
@@ -676,10 +690,10 @@ export class VisionEngine {
       else this.expireGestures(started)
 
       const inferenceMs = performance.now() - started
+      handInferenceMs = inferenceMs
       this.lastInference =
         this.lastInference > 0 ? this.lastInference * 0.8 + inferenceMs * 0.2 : inferenceMs
       this.diagnostics.recordHand(inferenceMs)
-      if (poseMs > 0) this.diagnostics.recordPipeline(inferenceMs + poseMs)
 
       const frame: FrameReading = {
         timestamp: started,
@@ -696,6 +710,13 @@ export class VisionEngine {
           // A view must never be able to break the shared loop.
         }
       }
+    }
+
+    // The shoulder frame only feeds the next frame's normalisation, so the
+    // optional pose pass runs after hand results are already on screen.
+    const poseMs = this.posePass(canvas, this.lastTimestamp)
+    if (poseMs > 0 && handInferenceMs > 0) {
+      this.diagnostics.recordPipeline(handInferenceMs + poseMs)
     }
 
     this.reportStatus(performance.now())
@@ -733,11 +754,9 @@ export class VisionEngine {
     // Smoothers and gesture machines follow the stable id, not the handedness
     // label, so a label flip mid-sign no longer resets them.
     const smoothed = this.smootherFor(id).smooth(raw, now)
-    const world = (result.worldLandmarks[index] ?? raw).map((point) => ({
-      x: point.x,
-      y: point.y,
-      z: point.z,
-    }))
+    // MediaPipe's array is read-only for our purposes; copying 21 objects per
+    // hand per frame is pure allocation pressure on the hot path.
+    const world = result.worldLandmarks[index] ?? raw
 
     const span = palmSpan(smoothed) || 1
     const fingers = computeFingers(smoothed, this.config.tracking.sensitivity)
@@ -779,13 +798,15 @@ export class VisionEngine {
       }
     }
 
-    this.pushHistory({
-      timestamp: now,
-      id,
-      landmarks: smoothed,
-      canonical,
-      palmCenter: { x: palmX, y: palmY },
-    })
+    if (this.historyEnabled) {
+      this.pushHistory({
+        timestamp: now,
+        id,
+        landmarks: smoothed,
+        canonical,
+        palmCenter: { x: palmX, y: palmY },
+      })
+    }
 
     return {
       landmarks: smoothed,
@@ -860,20 +881,29 @@ export class VisionEngine {
   private adaptQuality(now: number): void {
     if (!this.config.performance.adaptive) return
     if (this.framesThisRun < ADAPTIVE_WARMUP_FRAMES) return
-    if (now < this.adaptiveCooldownUntil) return
-    if (this.lastInference < ADAPTIVE_INFERENCE_BUDGET_MS) return
 
-    const maxWidth = PROCESSING_WIDTH[this.config.performance.quality]
-    const candidates = ALL_PROCESSING_WIDTHS.filter((width) => width < maxWidth)
-    const next = candidates.filter((width) => width < this.adaptiveWidth)[0]
-    if (next === undefined) return
+    const next = nextAdaptiveState({
+      width: this.adaptiveWidth,
+      maxWidth: PROCESSING_WIDTH[this.config.performance.quality],
+      widths: ALL_PROCESSING_WIDTHS,
+      inferenceMs: this.lastInference,
+      now,
+      budgetMs: ADAPTIVE_INFERENCE_BUDGET_MS,
+      urgentBudgetMs: ADAPTIVE_URGENT_BUDGET_MS,
+      urgentFrames: ADAPTIVE_URGENT_FRAMES,
+      cooldownMs: ADAPTIVE_COOLDOWN_MS,
+      slowFrames: this.adaptiveSlowFrames,
+      cooldownUntil: this.adaptiveCooldownUntil,
+    })
+    if (!next) return
 
-    this.adaptiveWidth = next
-    this.adaptiveCooldownUntil = now + ADAPTIVE_COOLDOWN_MS
+    this.adaptiveWidth = next.width
+    this.adaptiveCooldownUntil = next.cooldownUntil
+    this.adaptiveSlowFrames = next.slowFrames
     this.lastInference = 0
     this.framesThisRun = 0
     if (this.canvas) this.canvas.width = 0
-    useVisionStatus.getState().setStatus({ processingWidth: next })
+    useVisionStatus.getState().setStatus({ processingWidth: next.width })
   }
 
   // ---------------------------------------------------------------------
@@ -955,6 +985,7 @@ export class VisionEngine {
     this.frameCount = 0
     this.adaptiveWidth = PROCESSING_WIDTH[this.config.performance.quality]
     this.adaptiveCooldownUntil = 0
+    this.adaptiveSlowFrames = 0
   }
 
   private syncPreviews(): void {

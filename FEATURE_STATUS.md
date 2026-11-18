@@ -28,10 +28,31 @@ event path, version 5.0.0).
 - **Carried forward from 4.0:** stateful recognition and duplicate suppression,
   two-hand tracking with explicit operations, the event-only speech engine,
   the shared vision engine and all studio workspaces.
-- **Verification:** 305 unit tests in 36 files, clean typecheck and lint, and a
+- **Verification:** 312 unit tests in 37 files, clean typecheck and lint, and a
   successful production build. Real-hand, real-face and real-voice checks are
   pending, not passed. Progress against each requirement is tracked in
   [`IMPLEMENTATION_PROGRESS.md`](./IMPLEMENTATION_PROGRESS.md).
+
+## Latency pass (unreleased on `feat/5.0`)
+
+Applied after the 5.0 release commit, with all gates re-run:
+
+- The 8 Hz pose pass now runs **after** hand results are delivered to views, so
+  it cannot add latency to the hand frame. The shoulder frame it produces is
+  only needed by the following frame's normalisation.
+- Adaptive downscaling reacts faster: the warm-up dropped from 30 to 12 frames,
+  the cooldown from 6 s to 3 s, and three consecutive frames over 70 ms step
+  down immediately instead of waiting. Widths still only go down.
+- Per-frame allocations removed: world landmarks are no longer copied, and
+  rolling landmark history is only recorded after a caller asks for it.
+- React no longer re-renders the reader and camera preview on every frame.
+  State is published only when a value changes, and the landmark overlay uses
+  a cached element size instead of a forced layout per frame. It skips all
+  canvas work while landmarks are hidden.
+
+These are structural changes; **no fps or latency improvement is claimed until
+it is measured on the target hardware**. Nothing was changed in the recognition
+thresholds or gesture rules.
 
 ## GestureLink 4.0 summary (historical)
 
@@ -94,16 +115,16 @@ event path, version 5.0.0).
 | Gesture bindings | Peace starts the countdown, thumbs up moves to the next filter, open palm shows or hides the controls, and pinch (OK) toggles the sticker effects. Every binding is remappable in Settings → Hand tracking, the master switch disables gesture control entirely, and conflicting bindings are reported because only the first action of a pair runs. The countdown is cancelled when the bound shape is released before it finishes. |
 | Gallery | Thumbnail grid over the stored photographs, full-size preview, rename, download (real file), delete behind a confirmation, date filter (all, today, 7 days, 30 days) and honest empty and error states. The stored list survives a reload; a deleted photograph does not come back. |
 | Sign dictionary | A Library workspace listing every label the user created with its category, description, sample count and last recording date. A segmented filter (all / in model / needs work) and a category picker narrow the list; labels with no samples are marked as such. A label is marked “in model” only when the current classifier has prototypes for it, and the page says plainly that this is not an accuracy claim and that the Training Studio evaluation measures accuracy on held-out recordings. Empty states distinguish “no signs yet” from “no filter match”. Browser-checked at 1440 and 390 px with no console errors or horizontal overflow. |
-| Quality gates | At 5.0: typecheck, ESLint, **305 Vitest tests in 36 files** and the production build all pass. Unit coverage includes the stateful sign event pipeline, two-hand tracking, numbers and composition, the v3 two-hand classifier, the event-only speech engine, digit sequences, hand gestures, face gestures and the unified event bus. At 4.0: `npm run verify`, the Playwright UI check, the fake-camera vision check, the whiteboard check (`scripts/whiteboard-check.mjs`) and the camera check (`scripts/camera-check.mjs`) all passed; a headless check also exercised the Sign Reader modes, number panel, missing-two-hand-model note, tracking indicators and Recognition settings at 1440 px. |
+| Quality gates | At 5.0: typecheck, ESLint, **312 Vitest tests in 37 files** and the production build all pass. Unit coverage includes the stateful sign event pipeline, two-hand tracking, numbers and composition, the v3 two-hand classifier, the event-only speech engine, digit sequences, hand gestures, face gestures, the unified event bus and adaptive width scheduling. At 4.0: `npm run verify`, the Playwright UI check, the fake-camera vision check, the whiteboard check (`scripts/whiteboard-check.mjs`) and the camera check (`scripts/camera-check.mjs`) all passed; a headless check also exercised the Sign Reader modes, number panel, missing-two-hand-model note, tracking indicators and Recognition settings at 1440 px. |
 | Build and assets | MediaPipe wasm and both model files are copied from `node_modules` / `models` into `public` by `predev`/`prebuild`, so the app works offline. At runtime the landmarker models are requested from Google's MediaPipe model store first — the same bytes as the bundled copies — because GitHub Pages was measured at roughly 60 s for the 7.8 MB hand model versus about 1 s from Google storage; the local copy remains the automatic fallback, now reached after an 8 s timeout if the CDN stalls. Relative base path and hash routing for static hosting. |
 | Assets | SVG app icon (`public/favicon.svg`), local Inter variable font, Lucide icon set. |
 | Documentation for 5.0 | `README.md` describes the shipped workspaces, setup, scripts and limits; `SPEC.md` keeps the original 2.0 brief with a 3.0 delta note; `IMPLEMENTATION_PLAN.md` records each 4.0 stage and its deviations; `MODEL_CARD.md` states that the vocabulary is the user's own recordings, that no ISL model or accuracy is bundled and why the public silhouette dataset was rejected. `RECOGNITION_UPGRADE.md`, `TWO_HAND_TEST_REPORT.md` and `SPEAKER_TEST_REPORT.md` document the 4.0 engines. The 5.0 reports are `DEVELOPMENT_REPORT.md`, `RECOGNITION_ENGINE.md`, `NUMBER_SEQUENCE_REPORT.md`, `TWO_HAND_TEST_REPORT.md` (updated), `FACE_GESTURE_TEST_REPORT.md`, `FEATURE_STATUS.md` and `IMPLEMENTATION_PROGRESS.md`. Package version, build manifest and About/version displays read 5.0.0 from one `engineBuild` constant. |
 
 ## Gate notes
 
-- **5.0 gates:** typecheck clean, ESLint clean, `npx vitest run` = 305 tests in
-  36 files, `npm run build` successful. The production main chunk is about
-  1,268 kB (gzip ~387 kB); Vite still prints its pre-existing 900 kB chunk
+- **5.0 gates:** typecheck clean, ESLint clean, `npx vitest run` = 312 tests in
+  37 files, `npm run build` successful. The production main chunk is about
+  1,301 kB (gzip ~395 kB); Vite still prints its pre-existing 900 kB chunk
   warning. Every phase was gated before the next one started.
 - **4.0 baseline (historical):** `npm run verify` passed end to end: typecheck,
   ESLint, 250 tests, production build (1,223 kB app JS, 376 kB gzip; Vite prints
@@ -139,7 +160,7 @@ event path, version 5.0.0).
 | Sign Language Reader | Three recognition modes with the difference stated in the interface: **count** counts extended fingers from the landmarks and reads numbers; **shape** reports the seven geometric control hand shapes the engine already classifies and says they are controls, not sign words; **model** runs the locally trained classifier. A window model (`featureKind: 'window'`) compares a time-normalised ~1.1 s sequence — 12 resampled frames of hand shape, weighted shoulder-space position and the second-hand offset — so a sign that travels through space can be recognised; an older frame model still scores one reading. A temporal stabiliser only accepts a reading that stays the same for a short hold, and a sign is not re-emitted until it is released. Optional auto-add appends accepted signs to a sentence. The sentence builder supports space, undo-last, clear, copy, a real `.txt` download, saving to IndexedDB, and reading aloud through `speechSynthesis`, which is a queue: utterances play one at a time instead of cancelling each other, a language without a browser voice is refused with an honest message, and reading aloud again appends rather than cutting off. The transcript list loads and deletes saved sentences. Committed signs are announced through an always-on polite live region, independent of the caption preset. Reading history can be exported as a real JSON file with the reader mode, label id, confidence and ISO timestamps of each accepted sign. All strings exist in the six catalogues. | The synthetic camera has no hand, so the browser can only be checked for an honest "no hand" state. The window path, its timing, stabilisation, speech playback and transcript persistence across a reload have not been exercised with a real hand in a browser. There are no unit tests for the stabiliser yet. |
 | Captions | `CaptionEngine` turns readings into on-screen lines with six modes (live, words, sentences, subtitle, large, bilingual), configurable punctuation, capitalisation, line length, line count, duration, font, size, colour, background, outline, position and auto-scroll, with presets. The reader renders the caption area and the inspector switches mode and visibility. Bilingual mode only adds a second line when a real translation exists; the UI says that no translation model is bundled. | No browser run has checked the line timing, expiry, bilingual fallback or the subtitle and large presets on screen, and the engine has no unit tests. Caption size, font and colours have no Settings controls. |
 | Training Studio | Label management with four categories and an optional description; a take records up to 300 frames of the tracked hand and is converted to time-normalised windows on stop, using the same 1.1 s length and 350 ms stride as the live window buffer. A take too short to describe a sign is reported as such, and a successful take reports how many samples it saved. A named label must be selected before recording; per-label sample counts and review with individual removal. Training builds greedy farthest-point prototypes per label (1–12) in the model's own feature layout: window samples are preferred, and older single-frame samples are ignored and reported rather than mixed in. The model stores `featureKind`/`featureLength` and refuses a vector from another layout instead of comparing a prefix; version-1 models still load as frame models. Evaluation uses a held-out group split, so windows from one take never appear in both sets, and reports accuracy, unknown rate, sample counts, per-label precision and recall, plus how many test samples were excluded for using the other layout. Dataset export writes a real JSON file; import validates it and reports empty or invalid files. Labels, samples, models and transcripts are designed to survive a reload. | No end-to-end browser run with the synthetic camera yet. The unit tests cover window features, the buffer, take conversion, prototype building and the held-out evaluator, but not real classifier accuracy, which is unmeasured and will only be reported from a recorded evaluation. |
-| Bundle output | Production build succeeds. At 4.0: 1,223 kB app JS (gzip 376 kB), 136 kB vision chunk, 51 kB React chunk. At 5.0: about 1,268 kB main JS (gzip ~387 kB). | The main chunk exceeds Vite's 900 kB warning threshold; route-level code splitting is still pending. |
+| Bundle output | Production build succeeds. At 4.0: 1,223 kB app JS (gzip 376 kB), 136 kB vision chunk, 51 kB React chunk. At 5.0: about 1,301 kB main JS (gzip ~395 kB). | The main chunk exceeds Vite's 900 kB warning threshold; route-level code splitting is still pending. |
 | GitHub Pages deployment | `.github/workflows/deploy.yml` installs with `npm ci`, runs the production build and uploads `dist` with the official Pages actions on every push to `main`. | The workflow has not been observed running on the remote, and the published URL has not been opened. |
 
 ## Partial

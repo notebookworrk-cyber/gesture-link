@@ -65,6 +65,8 @@ export function CameraPreview({ showLandmarks, compact = false, className }: Cam
   const [indicators, setIndicators] = useState<IndicatorState>(emptyIndicators)
   const slotsRef = useRef<Map<string, HandSlot>>(new Map())
   const trackerRef = useRef<TwoHandTracker | null>(null)
+  const boundsRef = useRef<{ width: number; height: number } | null>(null)
+  const indicatorSignatureRef = useRef('')
 
   const mirrorRef = useRef(mirror)
   const showRef = useRef(show)
@@ -78,6 +80,26 @@ export function CameraPreview({ showLandmarks, compact = false, className }: Cam
     if (!video) return
     return engine.bindPreview(video)
   }, [engine])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      const rect = canvas.getBoundingClientRect()
+      boundsRef.current = { width: rect.width, height: rect.height }
+    })
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [])
+
+  // Turning landmarks off clears the canvas once; the frame loop then skips
+  // all overlay work instead of clearing it 30 times a second.
+  useEffect(() => {
+    if (show) return
+    const canvas = canvasRef.current
+    const context = canvas?.getContext('2d')
+    if (canvas && context) context.clearRect(0, 0, canvas.width, canvas.height)
+  }, [show])
 
   // Mounting the preview is a lease on the shared session. With auto-release
   // enabled, leaving the route stops the camera instead of leaving it on.
@@ -96,30 +118,50 @@ export function CameraPreview({ showLandmarks, compact = false, className }: Cam
           })
         }
         const update = trackerRef.current.update(frame)
-        const slots = new Map<string, HandSlot>()
+        const slots = slotsRef.current
+        slots.clear()
         for (const slot of ['left', 'right'] as HandSlot[]) {
           const state = slot === 'left' ? update.left : update.right
           if (state) slots.set(state.id, slot)
         }
-        slotsRef.current = slots
         for (const hand of frame.hands) {
-          if (!slots.has(hand.id)) slots.set(hand.id, hand.handedness === 'Left' ? 'left' : 'right')
+          if (!slots.has(hand.id)) {
+            slots.set(hand.id, hand.handedness === 'Left' ? 'left' : 'right')
+          }
         }
-        setIndicators({
+        const next: IndicatorState = {
           left: indicator(update.left),
           right: indicator(update.right),
           face: frame.faces.length > 0 ? 'tracking' : 'absent',
           body: frame.pose ? 'tracking' : 'absent',
-          bodyConfidence: frame.pose?.confidence ?? 0,
-        })
-        drawHandOverlay(canvas, frame, {
-          mirror: mirrorRef.current,
-          showLandmarks: showRef.current,
-          videoWidth: video.videoWidth,
-          videoHeight: video.videoHeight,
-          slots: slotsRef.current,
-          showHandDetails: showRef.current,
-        })
+          bodyConfidence: Math.round((frame.pose?.confidence ?? 0) * 100) / 100,
+        }
+        // The camera delivers 15-30 frames a second. React only needs to know
+        // when an indicator actually changes, not on every frame.
+        const signature = [
+          next.left.status,
+          next.left.confidence,
+          next.right.status,
+          next.right.confidence,
+          next.face,
+          next.body,
+          next.bodyConfidence,
+        ].join('|')
+        if (signature !== indicatorSignatureRef.current) {
+          indicatorSignatureRef.current = signature
+          setIndicators(next)
+        }
+        if (showRef.current) {
+          drawHandOverlay(canvas, frame, {
+            mirror: mirrorRef.current,
+            showLandmarks: true,
+            videoWidth: video.videoWidth,
+            videoHeight: video.videoHeight,
+            slots,
+            showHandDetails: true,
+            bounds: boundsRef.current ?? undefined,
+          })
+        }
       }),
     [engine],
   )
@@ -130,6 +172,7 @@ export function CameraPreview({ showLandmarks, compact = false, className }: Cam
     const context = canvas?.getContext('2d')
     if (canvas && context) context.clearRect(0, 0, canvas.width, canvas.height)
     setIndicators(emptyIndicators)
+    indicatorSignatureRef.current = ''
     trackerRef.current?.reset()
     slotsRef.current.clear()
   }, [camera])
@@ -317,7 +360,7 @@ function indicator(state: ReturnType<TwoHandTracker['getState']>): HandIndicator
   if (!state) return absentHand
   return {
     status: state.status === 'lost' ? 'lost' : 'tracking',
-    confidence: state.reading.score,
+    confidence: Math.round(state.reading.score * 100) / 100,
   }
 }
 
