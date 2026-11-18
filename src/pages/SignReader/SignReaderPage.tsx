@@ -441,9 +441,11 @@ export function SignReaderPage() {
           })
           if (result?.completed) {
             const { definition, confidence } = result.completed
+            // A stable key lets the event manager reject a repeat, on top of
+            // the recogniser's own per-gesture cooldown.
             manager.commitManual(
               {
-                key: `gesture:${definition.id}:${frame.timestamp.toString(36)}`,
+                key: `gesture:${definition.id}`,
                 text: definition.text || definition.name,
                 confidence,
                 source: 'gesture',
