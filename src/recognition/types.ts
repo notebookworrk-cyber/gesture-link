@@ -19,6 +19,7 @@ export type PredictionSource =
   | 'number'
   | 'number-sequence'
   | 'gesture'
+  | 'face'
 
 export interface RecognitionCandidate {
   /** Stable key for the predicted sign, empty when nothing is recognised. */

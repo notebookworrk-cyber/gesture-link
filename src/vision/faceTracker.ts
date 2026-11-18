@@ -57,7 +57,7 @@ export class FaceTracker {
         minFaceDetectionConfidence: 0.5,
         minFacePresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
-        outputFaceBlendshapes: false,
+        outputFaceBlendshapes: true,
         outputFacialTransformationMatrixes: false,
       })
 
@@ -101,7 +101,7 @@ export class FaceTracker {
       const raw = faces[index]
       if (!raw || raw.length === 0) continue
       const landmarks = this.smootherFor(index, raw.length).smooth(raw)
-      readings.push(toReading(landmarks))
+      readings.push(toReading(landmarks, blendshapesAt(result, index)))
     }
     if (readings.length === 0) this.smoothers.clear()
     return readings
@@ -147,7 +147,10 @@ class FaceSmoother {
   }
 }
 
-export function toReading(landmarks: Landmark[]): FaceReading {
+export function toReading(
+  landmarks: Landmark[],
+  blendshapes?: Record<string, number>,
+): FaceReading {
   let minX = 1
   let minY = 1
   let maxX = 0
@@ -166,5 +169,21 @@ export function toReading(landmarks: Landmark[]): FaceReading {
     landmarks,
     box: { x: minX, y: minY, width: Math.max(maxX - minX, 0.0001), height: Math.max(maxY - minY, 0.0001) },
     roll,
+    blendshapes: blendshapes && Object.keys(blendshapes).length > 0 ? blendshapes : undefined,
   }
+}
+
+/** Maps MediaPipe's category list for one face into a name → score record. */
+function blendshapesAt(
+  result: FaceLandmarkerResult,
+  index: number,
+): Record<string, number> | undefined {
+  const categories = result.faceBlendshapes?.[index]?.categories
+  if (!categories || categories.length === 0) return undefined
+  const scores: Record<string, number> = {}
+  for (const category of categories) {
+    if (!category.categoryName) continue
+    scores[category.categoryName] = category.score ?? 0
+  }
+  return Object.keys(scores).length === 0 ? undefined : scores
 }

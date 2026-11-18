@@ -10,6 +10,7 @@ export type ReaderMode =
   | 'two-hand'
   | 'sequence'
   | 'gesture'
+  | 'face'
 
 export interface ReaderReading {
   /** Stable identity of the reading, used by the temporal stabiliser. */

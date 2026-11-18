@@ -270,5 +270,7 @@ function modeKey(mode: ReaderMode): MessageKey {
       return 'reader.modeSequence'
     case 'gesture':
       return 'reader.modeGesture'
+    case 'face':
+      return 'reader.modeFace'
   }
 }

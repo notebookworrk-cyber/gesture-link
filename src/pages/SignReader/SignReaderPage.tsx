@@ -29,6 +29,15 @@ import { DigitEventTracker } from '@/recognition/DigitEventTracker'
 import { NumberSequenceComposer, type SequenceFinal, type SequenceState } from '@/recognition/NumberSequenceComposer'
 import { HandGestureRecognizer, EMPTY_GESTURE_STATE, type GestureRecognitionState } from '@/gestures/HandGestureRecognizer'
 import { useGestures } from '@/gestures/store'
+import {
+  FaceGestureDetector,
+  EMPTY_FACE_STATE,
+  type FaceGestureState,
+} from '@/face/FaceGestureDetector'
+import { faceOptionsFrom } from '@/face/config'
+import { FaceCalibrator } from '@/face/calibration'
+import { faceMetrics } from '@/face/faceMetrics'
+import type { FaceCompletion, FaceGestureId } from '@/face/types'
 import { composeNumbers, type Composition } from '@/recognition/NumberComposer'
 import { NumberRecognizer, type TwoHandNumbers } from '@/recognition/NumberRecognizer'
 import { classifyTwoHand } from '@/recognition/TwoHandSignClassifier'
@@ -54,7 +63,7 @@ import { useSigns } from '@/signs/store'
 import type { Transcript, TranscriptEntry } from '@/signs/types'
 import { getVisionEngine } from '@/vision/VisionEngine'
 import { useVisionStatus } from '@/vision/visionStatus'
-import type { StaticGestureId } from '@/vision/types'
+import type { FaceReading, StaticGestureId } from '@/vision/types'
 import { ReaderInspector } from './ReaderInspector'
 import styles from './signreader.module.css'
 
@@ -69,6 +78,18 @@ const EMPTY_SEQUENCE: SequenceState = {
   sequenceId: '',
   length: 0,
 }
+
+/** Face gestures are fixed concepts, so their committed text is localised. */
+const FACE_TEXT_KEY: Record<FaceGestureId, MessageKey> = {
+  yes: 'face.yes',
+  no: 'face.no',
+  smile: 'face.smile',
+  'eyes-closed': 'face.eyesClosed',
+  'eyes-open': 'face.eyesOpen',
+}
+
+/** Neutral samples a calibration pass needs before it can be stored. */
+const FACE_CALIBRATION_SAMPLES = 24
 
 export function SignReaderPage() {
   const { t, formatNumber, formatDate } = useI18n()
@@ -118,6 +139,9 @@ export function SignReaderPage() {
   const [composition, setComposition] = useState<Composition | null>(null)
   const [sequence, setSequence] = useState<SequenceState>(EMPTY_SEQUENCE)
   const [gestureState, setGestureState] = useState<GestureRecognitionState>(EMPTY_GESTURE_STATE)
+  const [faceState, setFaceState] = useState<FaceGestureState>(EMPTY_FACE_STATE)
+  const [calibrating, setCalibrating] = useState(false)
+  const [calibrationSamples, setCalibrationSamples] = useState(0)
   const [speechState, setSpeechState] = useState<SpeechState>({
     speaking: false,
     paused: false,
@@ -159,6 +183,14 @@ export function SignReaderPage() {
   const gestureSignatureRef = useRef('')
   const gesturesRef = useRef(gestureDefinitions)
   gesturesRef.current = gestureDefinitions
+  const faceRef = useRef<FaceGestureDetector | null>(null)
+  if (!faceRef.current) faceRef.current = new FaceGestureDetector(faceOptionsFrom(recognition))
+  const faceSignatureRef = useRef('')
+  /** Face readings are reused on non-face frames; only a new object is processed. */
+  const faceSeenRef = useRef<FaceReading | null>(null)
+  const calibratorRef = useRef<FaceCalibrator | null>(null)
+  const tRef = useRef(t)
+  tRef.current = t
   const operationRef = useRef<NumberOperation>(recognition.numberOperation)
   operationRef.current = recognition.numberOperation
   const speechEngineRef = useRef<ReturnType<typeof getSpeechEngine>>(null)
@@ -281,6 +313,34 @@ export function SignReaderPage() {
       at,
     )
   }, [])
+
+  /** A completed face gesture is committed as its own localised event. */
+  const commitFace = useCallback((completion: FaceCompletion, at: number) => {
+    eventsRef.current?.commitManual(
+      {
+        key: `face:${completion.id}`,
+        text: tRef.current(FACE_TEXT_KEY[completion.id]),
+        confidence: completion.confidence,
+        source: 'face',
+        hands: [],
+      },
+      at,
+    )
+  }, [])
+
+  const startFaceCalibration = useCallback(() => {
+    calibratorRef.current = new FaceCalibrator()
+    setCalibrationSamples(0)
+    setCalibrating(true)
+  }, [])
+
+  const resetFaceCalibration = useCallback(() => {
+    calibratorRef.current = null
+    setCalibrating(false)
+    setCalibrationSamples(0)
+    useSettings.getState().setRecognition({ faceCalibration: null })
+    setNotice(t('reader.faceCalibrationReset'))
+  }, [t])
 
   useEffect(() => {
     const engine = speechEngineRef.current
@@ -412,6 +472,59 @@ export function SignReaderPage() {
             gestureSignatureRef.current = signature
             setGestureState(current)
           }
+        } else if (currentMode === 'face') {
+          const face = frame.faces[0] ?? null
+          // The engine reuses its last face reading between face passes; a
+          // repeated object must not be counted as new evidence.
+          if (face !== faceSeenRef.current) {
+            faceSeenRef.current = face
+            const result = faceRef.current?.update(face, frame.timestamp)
+            for (const completion of result?.completed ?? []) {
+              commitFace(completion, frame.timestamp)
+            }
+
+            const calibrator = calibratorRef.current
+            if (calibrator && face && modeRef.current === 'face') {
+              calibrator.add(faceMetrics(face))
+              const count = calibrator.count
+              setCalibrationSamples(count)
+              if (count >= FACE_CALIBRATION_SAMPLES) {
+                const calibration = calibrator.finish(frame.timestamp)
+                calibratorRef.current = null
+                setCalibrating(false)
+                setCalibrationSamples(0)
+                if (calibration) {
+                  useSettings.getState().setRecognition({ faceCalibration: calibration })
+                  setNotice(tRef.current('reader.faceCalibrated'))
+                }
+              }
+            }
+          }
+
+          const current = faceRef.current?.current ?? EMPTY_FACE_STATE
+          readingResult = current.last
+            ? {
+                key: `face:${current.last}`,
+                text: tRef.current(FACE_TEXT_KEY[current.last]),
+                confidence: current.lastConfidence,
+                unknown: false,
+              }
+            : { key: 'none', text: '', confidence: 0, unknown: true }
+          const round = (value: number | null) =>
+            value === null ? 'x' : Math.round(value * 100)
+          const signature = `${current.present ? 1 : 0}|${current.last ?? ''}|${round(
+            current.yaw,
+          )}|${round(current.pitch)}|${round(current.smile)}|${round(
+            current.blink,
+          )}|${current.eyesClosed ? 1 : 0}|${Math.round(
+            current.closureMs / 100,
+          )}|${Math.round(current.nodProgress * 10)}|${Math.round(
+            current.shakeProgress * 10,
+          )}|${Math.round(current.smileProgress * 10)}`
+          if (signature !== faceSignatureRef.current) {
+            faceSignatureRef.current = signature
+            setFaceState(current)
+          }
         } else if (currentMode === 'number') {
           readingResult = composed.incomplete
             ? { key: 'none', text: '', confidence: 0, unknown: true }
@@ -486,9 +599,9 @@ export function SignReaderPage() {
         }
 
         setReading(readingResult)
-        if (currentMode === 'sequence') {
-          // Digits are committed through commitSequence above. Feeding the
-          // live buffer to the hand segmenter would create a second event.
+        if (currentMode === 'sequence' || currentMode === 'face') {
+          // Digits and face gestures are committed through their own tracker.
+          // The neutral update re-arms duplicate suppression after release.
           manager.update(null, motion, frame.timestamp, {
             lost: update.lost,
             latencyMs: frame.inferenceMs,
@@ -545,6 +658,13 @@ export function SignReaderPage() {
     gestureRef.current?.reset()
     gestureSignatureRef.current = ''
     setGestureState(EMPTY_GESTURE_STATE)
+    faceRef.current?.reset()
+    faceSeenRef.current = null
+    faceSignatureRef.current = ''
+    calibratorRef.current = null
+    setCalibrating(false)
+    setCalibrationSamples(0)
+    setFaceState(EMPTY_FACE_STATE)
     windowRef.current.reset()
     twoHandBufferRef.current.reset()
     palmRef.current = {}
@@ -565,9 +685,20 @@ export function SignReaderPage() {
     trackerRef.current?.configure(trackerOptionsFrom(recognition, cameraMirror))
     digitsRef.current?.configure(digitOptionsFrom(recognition))
     sequenceRef.current?.configure(sequenceOptionsFrom(recognition))
+    faceRef.current?.configure(faceOptionsFrom(recognition))
     windowRef.current.reset()
     palmRef.current = {}
   }, [recognition, cameraMirror])
+
+  // The face landmarker is not part of the default hand pipeline: only the face
+  // mode asks for it, and releases it when the mode or the page goes away.
+  useEffect(() => {
+    if (mode !== 'face') return
+    void engine.setFaceTracking(true)
+    return () => {
+      void engine.setFaceTracking(false)
+    }
+  }, [mode, engine])
 
   // Gesture definitions are persisted user data; rebinding a label or changing
   // a threshold takes effect without recreating the recogniser.
@@ -686,6 +817,7 @@ export function SignReaderPage() {
     { value: 'two-hand' as const, label: t('reader.modeTwoHand') },
     { value: 'sequence' as const, label: t('reader.modeSequence') },
     { value: 'gesture' as const, label: t('reader.modeGesture') },
+    { value: 'face' as const, label: t('reader.modeFace') },
   ]
 
   const confirmNumber = useCallback(() => {
@@ -1175,6 +1307,213 @@ export function SignReaderPage() {
                 </section>
               ) : null}
 
+              {mode === 'face' ? (
+                <section className={styles.card} aria-label={t('reader.facePanel')}>
+                  <div className={styles.cardHead}>
+                    <h2>{t('reader.facePanel')}</h2>
+                    <span className={styles.state} data-live={faceState.present}>
+                      {faceState.present
+                        ? t('reader.facePresent')
+                        : t('reader.faceWaiting')}
+                    </span>
+                  </div>
+
+                  <div className={styles.signArea}>
+                    <span className={styles.signValue} data-unknown={!faceState.last}>
+                      {faceState.last ? t(FACE_TEXT_KEY[faceState.last]) : '—'}
+                    </span>
+                  </div>
+
+                  <div className={styles.confidence}>
+                    <div className={styles.confidenceHead}>
+                      <span>{t('reader.faceSmile')}</span>
+                      <span className="mono">
+                        {faceState.smile === null
+                          ? '—'
+                          : `${formatNumber(Math.round(faceState.smile * 100))}%`}
+                      </span>
+                    </div>
+                    <div className={styles.meter} role="presentation">
+                      <span
+                        style={{
+                          width: `${Math.round(Math.min(1, faceState.smile ?? 0) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {faceState.present && !faceState.blendshapes ? (
+                    <p className={styles.note}>{t('reader.faceBlendshapesMissing')}</p>
+                  ) : null}
+
+                  <dl className={styles.detailList}>
+                    <div>
+                      <dt>{t('reader.faceEnabled')}</dt>
+                      <dd>
+                        <Toggle
+                          checked={recognition.faceGestures.enabled}
+                          onChange={(value) =>
+                            useSettings.getState().setRecognition({
+                              faceGestures: { ...recognition.faceGestures, enabled: value },
+                            })
+                          }
+                          label={t('reader.faceEnabled')}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.faceNod')}</dt>
+                      <dd>
+                        <Toggle
+                          checked={recognition.faceGestures.nod}
+                          onChange={(value) =>
+                            useSettings.getState().setRecognition({
+                              faceGestures: { ...recognition.faceGestures, nod: value },
+                            })
+                          }
+                          label={t('reader.faceNod')}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.faceShake')}</dt>
+                      <dd>
+                        <Toggle
+                          checked={recognition.faceGestures.shake}
+                          onChange={(value) =>
+                            useSettings.getState().setRecognition({
+                              faceGestures: { ...recognition.faceGestures, shake: value },
+                            })
+                          }
+                          label={t('reader.faceShake')}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.faceSmileGesture')}</dt>
+                      <dd>
+                        <Toggle
+                          checked={recognition.faceGestures.smile}
+                          onChange={(value) =>
+                            useSettings.getState().setRecognition({
+                              faceGestures: { ...recognition.faceGestures, smile: value },
+                            })
+                          }
+                          label={t('reader.faceSmileGesture')}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.faceEyesGesture')}</dt>
+                      <dd>
+                        <Toggle
+                          checked={recognition.faceGestures.eyes}
+                          onChange={(value) =>
+                            useSettings.getState().setRecognition({
+                              faceGestures: { ...recognition.faceGestures, eyes: value },
+                            })
+                          }
+                          label={t('reader.faceEyesGesture')}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.faceYaw')}</dt>
+                      <dd className="mono">
+                        {formatNumber(faceState.yaw, { maximumFractionDigits: 2 })}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.facePitch')}</dt>
+                      <dd className="mono">
+                        {formatNumber(faceState.pitch, { maximumFractionDigits: 2 })}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.faceBlink')}</dt>
+                      <dd className="mono">
+                        {faceState.blink === null
+                          ? '—'
+                          : `${formatNumber(Math.round(faceState.blink * 100))}%`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.faceClosure')}</dt>
+                      <dd className="mono">
+                        {t('reader.faceSeconds', {
+                          value: formatNumber(faceState.closureMs / 1000, {
+                            maximumFractionDigits: 1,
+                          }),
+                        })}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.faceDeliberate')}</dt>
+                      <dd>
+                        <SelectControl
+                          ariaLabel={t('reader.faceDeliberate')}
+                          value={String(recognition.faceGestures.deliberateClosureMs)}
+                          onChange={(value) =>
+                            useSettings.getState().setRecognition({
+                              faceGestures: {
+                                ...recognition.faceGestures,
+                                deliberateClosureMs: Number(value),
+                              },
+                            })
+                          }
+                          options={[500, 700, 1000, 1500].map((ms) => ({
+                            value: String(ms),
+                            label: t('reader.faceSeconds', {
+                              value: formatNumber(ms / 1000),
+                            }),
+                          }))}
+                        />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.faceCooldown')}</dt>
+                      <dd>{faceState.coolingDown ? t('common.on') : t('common.off')}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.faceCalibration')}</dt>
+                      <dd>
+                        {recognition.faceCalibration
+                          ? formatDate(recognition.faceCalibration.capturedAt, {
+                              timeStyle: 'medium',
+                            })
+                          : t('reader.faceNoCalibration')}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className={styles.cardActions}>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={calibrating}
+                      onClick={startFaceCalibration}
+                    >
+                      {calibrating
+                        ? t('reader.faceCalibrating', {
+                            value: formatNumber(calibrationSamples),
+                            total: formatNumber(FACE_CALIBRATION_SAMPLES),
+                          })
+                        : t('reader.faceCalibrate')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={!recognition.faceCalibration || calibrating}
+                      onClick={resetFaceCalibration}
+                    >
+                      {t('reader.faceResetCalibration')}
+                    </Button>
+                  </div>
+
+                  <p className={styles.note}>{t('reader.faceHint')}</p>
+                </section>
+              ) : null}
+
               <CaptionView
                 lines={captionLines}
                 settings={captions}
@@ -1330,6 +1669,8 @@ function modeNoteKey(mode: ReaderMode): MessageKey {
       return 'reader.sequenceNote'
     case 'gesture':
       return 'reader.gestureNote'
+    case 'face':
+      return 'reader.faceNote'
   }
 }
 

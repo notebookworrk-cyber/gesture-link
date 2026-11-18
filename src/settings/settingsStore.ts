@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Locale } from '@/localization/i18n'
 import type { StaticGestureId } from '@/vision/types'
+import type { FaceCalibration } from '@/face/types'
 import type { CaptionSettings } from '@/captions/types'
 import { applyPreset, defaultCaptionSettings } from '@/captions/presets'
 
@@ -96,6 +97,20 @@ export interface RecognitionSettingsState {
   sequenceTimeoutMs: number
   sequenceManualConfirm: boolean
   sequenceSpeechFormat: NumberSpeechFormat
+  /* Face gestures. Calibration baselines are stored with the settings. */
+  faceGestures: FaceGestureSettings
+  faceCalibration: FaceCalibration | null
+}
+
+export interface FaceGestureSettings {
+  enabled: boolean
+  nod: boolean
+  shake: boolean
+  smile: boolean
+  eyes: boolean
+  /** How long the eyes must stay closed before the closure is deliberate. */
+  deliberateClosureMs: number
+  cooldownMs: number
 }
 
 /** Speech output controls; only committed recognition events can be spoken. */
@@ -252,6 +267,16 @@ export const defaultRecognition: RecognitionSettingsState = {
   sequenceTimeoutMs: 1500,
   sequenceManualConfirm: false,
   sequenceSpeechFormat: 'whole',
+  faceGestures: {
+    enabled: true,
+    nod: true,
+    shake: true,
+    smile: true,
+    eyes: true,
+    deliberateClosureMs: 700,
+    cooldownMs: 1200,
+  },
+  faceCalibration: null,
 }
 
 export const defaultSpeech: SpeechSettingsState = {
