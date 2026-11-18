@@ -904,7 +904,7 @@ export const de: Record<MessageKey, string> = {
   'reader.gestureOpenPalm': 'Offene Handfläche',
   'reader.gestureWave': 'Wink-Fortschritt',
   'reader.gestureReversals': 'Richtungswechsel',
-  'reader.gestureCooldown': 'Abklingzeit',
+  'reader.gestureCooldown': 'Abklingzeit läuft',
   'reader.gestureModel': 'Gestenmodell',
   'reader.gestureModelReady': 'Trainiertes Modell',
   'reader.gestureNoModel': 'Noch kein trainiertes Gestenmodell',
@@ -962,6 +962,7 @@ export const de: Record<MessageKey, string> = {
   'reader.faceClosure': 'Augen geschlossen für',
   'reader.faceDeliberate': 'Bewusster Augenschluss',
   'reader.faceCooldown': 'Abklingzeit',
+  'reader.faceCooling': 'Abklingzeit läuft',
   'reader.faceCalibration': 'Kalibrierung',
   'reader.faceNoCalibration': 'Nicht kalibriert',
   'reader.faceCalibrate': 'Neutrales Gesicht kalibrieren',
@@ -977,4 +978,6 @@ export const de: Record<MessageKey, string> = {
   'face.smile': 'LÄCHELN',
   'face.eyesClosed': 'AUGEN ZU',
   'face.eyesOpen': 'AUGEN AUF',
+  'module.gestures.name': 'Gestenbibliothek',
+  'module.gestures.desc': 'HELLO per Winken, Posen mit trainierten Labels verknüpfen und die Ausgabe anpassen.',
 }

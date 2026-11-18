@@ -10,6 +10,7 @@ import {
   PenLine,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { moduleStatus, type ModuleId } from '@/app/moduleStatus'
@@ -29,6 +30,7 @@ const moduleIcons: Record<Exclude<ModuleId, 'gallery'>, LucideIcon> = {
   whiteboard: PenLine,
   camera: Camera,
   training: GraduationCap,
+  gestures: Sparkles,
   engine: Cpu,
 }
 
@@ -37,6 +39,7 @@ const moduleRoutes: Partial<Record<ModuleId, string>> = {
   whiteboard: '/whiteboard',
   camera: '/camera',
   training: '/training',
+  gestures: '/gestures',
 }
 
 const moduleText: Record<ModuleId, { name: MessageKey; desc: MessageKey }> = {
@@ -44,6 +47,7 @@ const moduleText: Record<ModuleId, { name: MessageKey; desc: MessageKey }> = {
   whiteboard: { name: 'module.whiteboard.name', desc: 'module.whiteboard.desc' },
   camera: { name: 'module.camera.name', desc: 'module.camera.desc' },
   training: { name: 'module.training.name', desc: 'module.training.desc' },
+  gestures: { name: 'module.gestures.name', desc: 'module.gestures.desc' },
   engine: { name: 'module.engine.name', desc: 'module.engine.desc' },
   gallery: { name: 'nav.gallery', desc: 'page.gallery.lead' },
 }
@@ -55,7 +59,14 @@ const statusKeys: Record<string, MessageKey> = {
   degraded: 'status.degraded',
 }
 
-const orderedModules: ModuleId[] = ['signReader', 'whiteboard', 'camera', 'training', 'engine']
+const orderedModules: ModuleId[] = [
+  'signReader',
+  'whiteboard',
+  'camera',
+  'training',
+  'gestures',
+  'engine',
+]
 
 type Tone = 'ok' | 'warn' | 'danger' | 'neutral'
 

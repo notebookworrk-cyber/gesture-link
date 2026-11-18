@@ -54,6 +54,13 @@ export function GestureLibraryPage() {
     return () => window.clearTimeout(timer)
   }, [notice])
 
+  // A destructive confirmation must not stay armed forever.
+  useEffect(() => {
+    if (!pendingDelete) return
+    const timer = window.setTimeout(() => setPendingDelete(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [pendingDelete])
+
   const labelOptions = useMemo(
     () => [
       { value: '', label: t('gestures.noLabel') },
@@ -236,8 +243,9 @@ export function GestureLibraryPage() {
                       <Toggle
                         checked={gesture.enabled}
                         onChange={(enabled) => updateGesture(gesture.id, { enabled })}
-                        label={t('gestures.enabled')}
+                        label={`${gesture.name}: ${t('gestures.enabled')}`}
                       />
+                      <span aria-hidden="true">{t('gestures.enabled')}</span>
                     </div>
                   </div>
 
@@ -245,15 +253,54 @@ export function GestureLibraryPage() {
 
                   <div className={styles.controls}>
                     {gesture.id === 'hello' ? (
-                      <p className={styles.boundNote}>
-                        {t('gestures.helloDesc')}
-                      </p>
+                      <>
+                        {/* HELLO is wave-detected, so it has no label or
+                            confidence control. Output, cooldown and speech are
+                            real: the detector reads the cooldown from here. */}
+                        <label className={styles.field}>
+                          <span>{t('gestures.output')}</span>
+                          <input
+                            className={styles.input}
+                            value={gesture.text}
+                            onChange={(event) =>
+                              updateGesture(gesture.id, { text: event.target.value })
+                            }
+                          />
+                        </label>
+                        <label className={styles.field}>
+                          <span>{t('gestures.cooldown')}</span>
+                          <SelectControl
+                            ariaLabel={`${gesture.name}: ${t('gestures.cooldown')}`}
+                            value={String(gesture.cooldownMs)}
+                            onChange={(value) =>
+                              updateGesture(gesture.id, {
+                                cooldownMs: Number(value),
+                              })
+                            }
+                            options={COOLDOWNS.map((value) => ({
+                              value: String(value),
+                              label: t('gestures.seconds', {
+                                value: formatNumber(value / 1000),
+                              }),
+                            }))}
+                          />
+                        </label>
+                        <div className={styles.inlineToggle}>
+                          <Toggle
+                            checked={gesture.speech}
+                            onChange={(speech) => updateGesture(gesture.id, { speech })}
+                            label={`${gesture.name}: ${t('gestures.speech')}`}
+                          />
+                          <span>{t('gestures.speech')}</span>
+                        </div>
+                        <p className={styles.boundNote}>{t('gestures.helloDesc')}</p>
+                      </>
                     ) : (
                       <>
                         <label className={styles.field}>
                           <span>{t('gestures.label')}</span>
                           <SelectControl
-                            ariaLabel={t('gestures.label')}
+                            ariaLabel={`${gesture.name}: ${t('gestures.label')}`}
                             value={
                               gesture.labelId &&
                               labels.some((label) => label.id === gesture.labelId)
@@ -279,7 +326,7 @@ export function GestureLibraryPage() {
                         <label className={styles.field}>
                           <span>{t('gestures.confidence')}</span>
                           <SelectControl
-                            ariaLabel={t('gestures.confidence')}
+                            ariaLabel={`${gesture.name}: ${t('gestures.confidence')}`}
                             value={String(gesture.minConfidence)}
                             onChange={(value) =>
                               updateGesture(gesture.id, {
@@ -295,7 +342,7 @@ export function GestureLibraryPage() {
                         <label className={styles.field}>
                           <span>{t('gestures.cooldown')}</span>
                           <SelectControl
-                            ariaLabel={t('gestures.cooldown')}
+                            ariaLabel={`${gesture.name}: ${t('gestures.cooldown')}`}
                             value={String(gesture.cooldownMs)}
                             onChange={(value) =>
                               updateGesture(gesture.id, {
@@ -314,7 +361,7 @@ export function GestureLibraryPage() {
                           <Toggle
                             checked={gesture.speech}
                             onChange={(speech) => updateGesture(gesture.id, { speech })}
-                            label={t('gestures.speech')}
+                            label={`${gesture.name}: ${t('gestures.speech')}`}
                           />
                           <span>{t('gestures.speech')}</span>
                         </div>

@@ -1473,8 +1473,31 @@ export function SignReaderPage() {
                       </dd>
                     </div>
                     <div>
-                      <dt>{t('reader.faceCooldown')}</dt>
+                      <dt>{t('reader.faceCooling')}</dt>
                       <dd>{faceState.coolingDown ? t('common.on') : t('common.off')}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('reader.faceCooldown')}</dt>
+                      <dd>
+                        <SelectControl
+                          ariaLabel={t('reader.faceCooldown')}
+                          value={String(recognition.faceGestures.cooldownMs)}
+                          onChange={(value) =>
+                            useSettings.getState().setRecognition({
+                              faceGestures: {
+                                ...recognition.faceGestures,
+                                cooldownMs: Number(value),
+                              },
+                            })
+                          }
+                          options={[800, 1200, 2000, 3000].map((ms) => ({
+                            value: String(ms),
+                            label: t('reader.faceSeconds', {
+                              value: formatNumber(ms / 1000),
+                            }),
+                          }))}
+                        />
+                      </dd>
                     </div>
                     <div>
                       <dt>{t('reader.faceCalibration')}</dt>

@@ -902,7 +902,7 @@ export const en = {
   'reader.gestureOpenPalm': 'Open palm',
   'reader.gestureWave': 'Wave progress',
   'reader.gestureReversals': 'Direction changes',
-  'reader.gestureCooldown': 'Cooldown',
+  'reader.gestureCooldown': 'Cooling down',
   'reader.gestureModel': 'Gesture model',
   'reader.gestureModelReady': 'Trained model',
   'reader.gestureNoModel': 'No trained gesture model yet',
@@ -959,7 +959,8 @@ export const en = {
   'reader.faceBlink': 'Eye closure',
   'reader.faceClosure': 'Eyes closed for',
   'reader.faceDeliberate': 'Deliberate closure',
-  'reader.faceCooldown': 'Cooldown',
+  'reader.faceCooldown': 'Commit cooldown',
+  'reader.faceCooling': 'Cooling down',
   'reader.faceCalibration': 'Calibration',
   'reader.faceNoCalibration': 'Not calibrated',
   'reader.faceCalibrate': 'Calibrate neutral face',
@@ -975,6 +976,8 @@ export const en = {
   'face.smile': 'SMILE',
   'face.eyesClosed': 'EYES CLOSED',
   'face.eyesOpen': 'EYES OPEN',
+  'module.gestures.name': 'Gesture Library',
+  'module.gestures.desc': 'Wave HELLO, bind poses to trained labels and tune their output.',
 } as const
 
 export type MessageKey = keyof typeof en

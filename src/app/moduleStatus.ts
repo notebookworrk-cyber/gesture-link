@@ -1,4 +1,11 @@
-export type ModuleId = 'signReader' | 'whiteboard' | 'camera' | 'training' | 'engine' | 'gallery'
+export type ModuleId =
+  | 'signReader'
+  | 'whiteboard'
+  | 'camera'
+  | 'training'
+  | 'gestures'
+  | 'engine'
+  | 'gallery'
 export type ModuleState = 'ready' | 'building' | 'planned' | 'degraded'
 
 /**
@@ -11,6 +18,7 @@ export const moduleStatus: Record<ModuleId, ModuleState> = {
   whiteboard: 'ready',
   camera: 'ready',
   training: 'ready',
+  gestures: 'ready',
   gallery: 'ready',
 }
 
