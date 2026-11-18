@@ -39,15 +39,29 @@ export class FrameScheduler {
   private readonly source: FrameRequestSource
   private readonly options: FrameSchedulerOptions
   private readonly clock: FrameSchedulerClock
+  private minIntervalMs: number
 
   constructor(source: FrameRequestSource, options: FrameSchedulerOptions) {
     this.source = source
     this.options = options
     this.clock = options.clock ?? { now: () => performance.now() }
+    this.minIntervalMs = options.minIntervalMs ?? 0
   }
 
   get running(): boolean {
     return this.active
+  }
+
+  /**
+   * Changes the rate limit while the loop is running. Raising it gives the UI
+   * thread breathing room when inference is slower than the camera cadence.
+   */
+  setMinInterval(ms: number): void {
+    this.minIntervalMs = Math.max(0, ms)
+  }
+
+  get minInterval(): number {
+    return this.minIntervalMs
   }
 
   get droppedFrames(): number {
@@ -100,7 +114,7 @@ export class FrameScheduler {
       return
     }
     const now = this.clock.now()
-    const interval = this.options.minIntervalMs ?? 0
+    const interval = this.minIntervalMs
     // The first frame of a session is always processed: the clock may start at
     // any value, so a 0 baseline would rate-limit frame one away.
     if (interval > 0 && this.hasProcessed && now - this.lastProcessedAt < interval) {

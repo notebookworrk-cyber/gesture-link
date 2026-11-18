@@ -111,6 +111,8 @@ export class VisionEngine {
   private adaptiveWidth = PROCESSING_WIDTH[defaultVisionConfig.performance.quality]
   private adaptiveCooldownUntil = 0
   private adaptiveSlowFrames = 0
+  /** Dynamic rate limit that leaves time for painting and input. */
+  private frameIntervalMs = 0
 
   private readonly smoothers = new Map<string, LandmarkSmoother>()
   private readonly machines = new Map<string, GestureStateMachine>()
@@ -605,6 +607,7 @@ export class VisionEngine {
     this.lastHandSeenAt = 0
     this.frameCount = 0
     this.latestHandCount = 0
+    this.frameIntervalMs = 0
     this.scheduler = new FrameScheduler(videoFrameSource(video), {
       // Low power is a rate limit, not a different pipeline.
       minIntervalMs: this.config.performance.lowPower ? LOW_POWER_INTERVAL_MS : 0,
@@ -871,6 +874,34 @@ export class VisionEngine {
     })
 
     this.adaptQuality(now)
+    this.updateFramePacing()
+  }
+
+  /**
+   * A camera can deliver 30 or 60 frames a second while inference takes tens
+   * of milliseconds. Processing all of them keeps the main thread saturated,
+   * which feels like lag even when the model itself is fast enough. Throttle
+   * to leave at least 12 ms of every cycle for painting and input; the limit
+   * rises quickly and falls slowly so it does not oscillate.
+   */
+  private updateFramePacing(): void {
+    const scheduler = this.scheduler
+    if (!scheduler) return
+    const lowPowerInterval = this.config.performance.lowPower ? LOW_POWER_INTERVAL_MS : 0
+    if (lowPowerInterval > 0) {
+      scheduler.setMinInterval(lowPowerInterval)
+      return
+    }
+
+    const inference = this.lastInference
+    const target =
+      inference > 22 ? Math.min(1000 / 12, Math.round(inference + 12)) : 0
+    const next =
+      target > this.frameIntervalMs
+        ? Math.min(target, this.frameIntervalMs + 12)
+        : Math.max(target, this.frameIntervalMs - 4)
+    this.frameIntervalMs = next
+    scheduler.setMinInterval(next)
   }
 
   /**

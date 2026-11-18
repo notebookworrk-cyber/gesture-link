@@ -79,27 +79,43 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
       }
     }, [engine])
 
-    // The preview runs on its own animation loop so the image stays smooth
-    // even when inference is slower than the display refresh.
+    // The preview redraws only when the camera actually advances. At a 60 Hz
+    // display and a 30 fps camera, redrawing every rAF doubled the canvas work
+    // for no visible change.
     useEffect(() => {
+      let lastVideoTime = -1
+      let context: CanvasRenderingContext2D | null = null
+      let bounds = { width: 0, height: 0 }
+      const canvas = canvasRef.current
+      const video = videoRef.current
+      const measure = () => {
+        if (!canvas) return
+        const rect = canvas.getBoundingClientRect()
+        bounds = { width: rect.width, height: rect.height }
+      }
+      const observer =
+        canvas && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+      if (observer && canvas) observer.observe(canvas)
+      measure()
+
       const loop = () => {
         rafRef.current = requestAnimationFrame(loop)
-        const canvas = canvasRef.current
-        const video = videoRef.current
-        if (!canvas || !video) return
-        const rect = canvas.getBoundingClientRect()
-        if (rect.width === 0 || rect.height === 0) return
+        if (!video || video.readyState < 2 || !canvas) return
+        if (video.currentTime === lastVideoTime) return
+        lastVideoTime = video.currentTime
+        if (bounds.width === 0 || bounds.height === 0) measure()
         const dpr = Math.min(window.devicePixelRatio || 1, 2)
-        const width = Math.round(rect.width * dpr)
-        const height = Math.round(rect.height * dpr)
+        const width = Math.round(bounds.width * dpr)
+        const height = Math.round(bounds.height * dpr)
+        if (width === 0 || height === 0) return
         if (canvas.width !== width || canvas.height !== height) {
           canvas.width = width
           canvas.height = height
         }
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return
+        if (!context) context = canvas.getContext('2d')
+        if (!context) return
         const current = optionsRef.current
-        drawComposition(ctx, video, width, height, {
+        drawComposition(context, video, width, height, {
           mirror: current.mirror,
           filter: current.filter,
           strength: current.strength,
@@ -111,7 +127,10 @@ export const StudioStage = forwardRef<StudioStageHandle, StudioStageProps>(
         })
       }
       rafRef.current = requestAnimationFrame(loop)
-      return () => cancelAnimationFrame(rafRef.current)
+      return () => {
+        cancelAnimationFrame(rafRef.current)
+        observer?.disconnect()
+      }
     }, [])
 
     useImperativeHandle(

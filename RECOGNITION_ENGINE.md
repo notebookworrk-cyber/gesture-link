@@ -45,7 +45,9 @@ delegate that actually ran; no delegate is assumed.
 
 Frame cost is also bounded by adaptive inference width: a 12-frame warm-up,
 a 3 s cooldown and an urgent step-down after three consecutive slow reports.
-Widths only decrease. Per-frame allocations are kept out of the hot path:
+Widths only decrease. When inference exceeds roughly 22 ms the scheduler also
+leaves at least 12 ms of each cycle for painting and input, so a slow model
+cannot starve the interface. Per-frame allocations are kept out of the hot path:
 landmark history is recorded only when a consumer calls `historyFor()`, and
 the landmark arrays returned by the detector are not copied.
 

@@ -97,6 +97,30 @@ describe('FrameScheduler', () => {
     expect(processed).toBe(2)
   })
 
+  it('accepts a new minimum interval while running', () => {
+    const manual = manualSource()
+    let now = 0
+    let processed = 0
+    const scheduler = new FrameScheduler(manual.source, {
+      onFrame: () => {
+        processed += 1
+      },
+      clock: { now: () => now },
+    })
+    scheduler.start()
+    manual.fire()
+    expect(processed).toBe(1)
+
+    scheduler.setMinInterval(80)
+    now = 30
+    manual.fire()
+    expect(processed).toBe(1)
+    now = 90
+    manual.fire()
+    expect(processed).toBe(2)
+    expect(scheduler.minInterval).toBe(80)
+  })
+
   it('stops cleanly and leaves nothing scheduled', () => {
     const manual = manualSource()
     const scheduler = new FrameScheduler(manual.source, { onFrame: () => undefined })

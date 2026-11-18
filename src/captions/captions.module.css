@@ -9,7 +9,6 @@
   padding: 10px 14px;
   border: 1px solid var(--stroke-1);
   border-radius: var(--radius-md);
-  backdrop-filter: blur(6px);
   overflow: hidden;
 }
 

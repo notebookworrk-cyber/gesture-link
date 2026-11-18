@@ -317,7 +317,6 @@
   box-shadow: var(--shadow-1);
   color: var(--text-2);
   font-size: var(--fs-xs);
-  backdrop-filter: blur(8px);
   pointer-events: auto;
 }
 
@@ -398,7 +397,6 @@
   box-shadow: var(--shadow-2);
   color: var(--text-2);
   font-size: var(--fs-xs);
-  backdrop-filter: blur(8px);
   z-index: 6;
 }
 

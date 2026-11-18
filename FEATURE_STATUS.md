@@ -28,7 +28,7 @@ event path, version 5.0.0).
 - **Carried forward from 4.0:** stateful recognition and duplicate suppression,
   two-hand tracking with explicit operations, the event-only speech engine,
   the shared vision engine and all studio workspaces.
-- **Verification:** 312 unit tests in 37 files, clean typecheck and lint, and a
+- **Verification:** 313 unit tests in 37 files, clean typecheck and lint, and a
   successful production build. Real-hand, real-face and real-voice checks are
   pending, not passed. Progress against each requirement is tracked in
   [`IMPLEMENTATION_PROGRESS.md`](./IMPLEMENTATION_PROGRESS.md).
@@ -49,6 +49,14 @@ Applied after the 5.0 release commit, with all gates re-run:
   State is published only when a value changes, and the landmark overlay uses
   a cached element size instead of a forced layout per frame. It skips all
   canvas work while landmarks are hidden.
+- **Frame pacing:** when inference exceeds ~22 ms the scheduler is throttled
+  so at least 12 ms of every cycle stays free for painting and input. The cap
+  rises fast and falls slowly; low-power mode keeps its explicit 15 fps cap.
+  `FrameScheduler.setMinInterval` is covered by a unit test.
+- The Gesture Camera now redraws only when the video advances instead of once
+  per display refresh, and caches its canvas size and drawing context.
+- Removed decorative `backdrop-filter` blur from captions and the whiteboard
+  HUD, which forced a re-composite over the moving video.
 
 These are structural changes; **no fps or latency improvement is claimed until
 it is measured on the target hardware**. Nothing was changed in the recognition
@@ -115,14 +123,14 @@ thresholds or gesture rules.
 | Gesture bindings | Peace starts the countdown, thumbs up moves to the next filter, open palm shows or hides the controls, and pinch (OK) toggles the sticker effects. Every binding is remappable in Settings → Hand tracking, the master switch disables gesture control entirely, and conflicting bindings are reported because only the first action of a pair runs. The countdown is cancelled when the bound shape is released before it finishes. |
 | Gallery | Thumbnail grid over the stored photographs, full-size preview, rename, download (real file), delete behind a confirmation, date filter (all, today, 7 days, 30 days) and honest empty and error states. The stored list survives a reload; a deleted photograph does not come back. |
 | Sign dictionary | A Library workspace listing every label the user created with its category, description, sample count and last recording date. A segmented filter (all / in model / needs work) and a category picker narrow the list; labels with no samples are marked as such. A label is marked “in model” only when the current classifier has prototypes for it, and the page says plainly that this is not an accuracy claim and that the Training Studio evaluation measures accuracy on held-out recordings. Empty states distinguish “no signs yet” from “no filter match”. Browser-checked at 1440 and 390 px with no console errors or horizontal overflow. |
-| Quality gates | At 5.0: typecheck, ESLint, **312 Vitest tests in 37 files** and the production build all pass. Unit coverage includes the stateful sign event pipeline, two-hand tracking, numbers and composition, the v3 two-hand classifier, the event-only speech engine, digit sequences, hand gestures, face gestures, the unified event bus and adaptive width scheduling. At 4.0: `npm run verify`, the Playwright UI check, the fake-camera vision check, the whiteboard check (`scripts/whiteboard-check.mjs`) and the camera check (`scripts/camera-check.mjs`) all passed; a headless check also exercised the Sign Reader modes, number panel, missing-two-hand-model note, tracking indicators and Recognition settings at 1440 px. |
+| Quality gates | At 5.0: typecheck, ESLint, **313 Vitest tests in 37 files** and the production build all pass. Unit coverage includes the stateful sign event pipeline, two-hand tracking, numbers and composition, the v3 two-hand classifier, the event-only speech engine, digit sequences, hand gestures, face gestures, the unified event bus and adaptive width scheduling. At 4.0: `npm run verify`, the Playwright UI check, the fake-camera vision check, the whiteboard check (`scripts/whiteboard-check.mjs`) and the camera check (`scripts/camera-check.mjs`) all passed; a headless check also exercised the Sign Reader modes, number panel, missing-two-hand-model note, tracking indicators and Recognition settings at 1440 px. |
 | Build and assets | MediaPipe wasm and both model files are copied from `node_modules` / `models` into `public` by `predev`/`prebuild`, so the app works offline. At runtime the landmarker models are requested from Google's MediaPipe model store first — the same bytes as the bundled copies — because GitHub Pages was measured at roughly 60 s for the 7.8 MB hand model versus about 1 s from Google storage; the local copy remains the automatic fallback, now reached after an 8 s timeout if the CDN stalls. Relative base path and hash routing for static hosting. |
 | Assets | SVG app icon (`public/favicon.svg`), local Inter variable font, Lucide icon set. |
 | Documentation for 5.0 | `README.md` describes the shipped workspaces, setup, scripts and limits; `SPEC.md` keeps the original 2.0 brief with a 3.0 delta note; `IMPLEMENTATION_PLAN.md` records each 4.0 stage and its deviations; `MODEL_CARD.md` states that the vocabulary is the user's own recordings, that no ISL model or accuracy is bundled and why the public silhouette dataset was rejected. `RECOGNITION_UPGRADE.md`, `TWO_HAND_TEST_REPORT.md` and `SPEAKER_TEST_REPORT.md` document the 4.0 engines. The 5.0 reports are `DEVELOPMENT_REPORT.md`, `RECOGNITION_ENGINE.md`, `NUMBER_SEQUENCE_REPORT.md`, `TWO_HAND_TEST_REPORT.md` (updated), `FACE_GESTURE_TEST_REPORT.md`, `FEATURE_STATUS.md` and `IMPLEMENTATION_PROGRESS.md`. Package version, build manifest and About/version displays read 5.0.0 from one `engineBuild` constant. |
 
 ## Gate notes
 
-- **5.0 gates:** typecheck clean, ESLint clean, `npx vitest run` = 312 tests in
+- **5.0 gates:** typecheck clean, ESLint clean, `npx vitest run` = 313 tests in
   37 files, `npm run build` successful. The production main chunk is about
   1,301 kB (gzip ~395 kB); Vite still prints its pre-existing 900 kB chunk
   warning. Every phase was gated before the next one started.

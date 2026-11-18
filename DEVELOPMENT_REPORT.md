@@ -68,7 +68,7 @@ failure; duplicate prevention was fixed in the segmenter and suppressor.
 ```bash
 npm run typecheck        # tsc -b --pretty false — clean
 npm run lint             # eslint src tests scripts — clean
-npx vitest run           # 37 files, 312 tests — all passing
+npx vitest run           # 37 files, 313 tests — all passing
 npm run build            # tsc -b && vite build — success
 ```
 
@@ -96,8 +96,12 @@ thresholds:
   drawing while landmarks are hidden.
 - `SignReaderPage` publishes numbers, composition, reading and debug state
   through signature-gated helpers instead of on every frame.
+- Frame pacing now adapts to the measured inference time: when it exceeds
+  ~22 ms, `FrameScheduler.setMinInterval` leaves 12 ms of headroom for the UI.
+  The Gesture Camera redraws only when the video advances, and decorative
+  blur over moving video was removed from captions and the whiteboard HUD.
 
-Gates after this pass: typecheck clean, lint clean, **312 tests in 37 files**,
+Gates after this pass: typecheck clean, lint clean, **313 tests in 37 files**,
 production build successful. No fps or latency number is claimed: that needs a
 real webcam on the target machine.
 
