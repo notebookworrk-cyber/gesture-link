@@ -51,8 +51,10 @@ export function CameraPreview({ showLandmarks, compact = false, className }: Cam
   const tracking = useVisionStatus((state) => state.tracking)
   const hands = useVisionStatus((state) => state.hands)
   const fps = useVisionStatus((state) => state.fps)
+  const inferenceFps = useVisionStatus((state) => state.inferenceFps)
   const inferenceMs = useVisionStatus((state) => state.inferenceMs)
   const delegate = useVisionStatus((state) => state.delegate)
+  const inferenceMode = useVisionStatus((state) => state.inferenceMode)
   const captureWidth = useVisionStatus((state) => state.captureWidth)
   const captureHeight = useVisionStatus((state) => state.captureHeight)
   const processingWidth = useVisionStatus((state) => state.processingWidth)
@@ -199,6 +201,7 @@ export function CameraPreview({ showLandmarks, compact = false, className }: Cam
       data-tracking={tracking}
       data-hands={hands}
       data-fps={fps}
+      data-inference-fps={inferenceFps}
       data-inference-ms={inferenceMs}
       data-processing-width={processingWidth}
       data-capture-width={captureWidth}
@@ -217,16 +220,18 @@ export function CameraPreview({ showLandmarks, compact = false, className }: Cam
         {isLive ? (
           <div className={styles.perf} data-slow={inferenceMs > 40}>
             <span className={styles.perfNumbers}>
-              {formatNumber(fps)} fps · {formatNumber(inferenceMs)} ms
+              {formatNumber(fps)} fps · {formatNumber(inferenceFps)} infer/s ·{' '}
+              {formatNumber(inferenceMs)} ms
               {processingWidth > 0 ? ` · ${formatNumber(processingWidth)}px` : ''}
               {delegate ? ` · ${delegate === 'gpu' ? 'GPU' : 'CPU'}` : ''}
+              {inferenceMode ? ` · ${inferenceMode === 'worker' ? 'worker' : 'main'}` : ''}
             </span>
-            {fps > 0 && fps < 18 && !fastActive ? (
+            {inferenceMs > 45 && !fastActive ? (
               <Button size="sm" variant="ghost" onClick={setFastMode}>
                 {t('vision.fastModeHint')}
               </Button>
             ) : null}
-            {isLive && tracking !== 'loading' && fps > 0 && fps < 25 ? (
+            {tracking !== 'loading' && inferenceMs > 25 ? (
               <Button
                 size="sm"
                 variant="ghost"

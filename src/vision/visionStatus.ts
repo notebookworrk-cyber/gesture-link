@@ -37,9 +37,14 @@ export interface VisionStatus {
   camera: CameraPhase
   tracking: TrackingPhase
   hands: number
+  /** Video frames processed per second. Drives cursor and overlay updates. */
   fps: number
+  /** Model passes per second; lower than `fps` when inference runs off-thread. */
+  inferenceFps: number
   inferenceMs: number
   delegate: 'gpu' | 'cpu' | null
+  /** Where the model runs. 'worker' keeps the main thread free. */
+  inferenceMode: 'worker' | 'main' | null
   cameraLabel: string | null
   captureWidth: number
   captureHeight: number
@@ -66,8 +71,10 @@ const initial = {
   tracking: 'idle' as TrackingPhase,
   hands: 0,
   fps: 0,
+  inferenceFps: 0,
   inferenceMs: 0,
   delegate: null,
+  inferenceMode: null,
   cameraLabel: null,
   captureWidth: 0,
   captureHeight: 0,

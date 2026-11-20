@@ -1,5 +1,10 @@
 import { CameraManager, CameraError } from './CameraManager'
 import { HandTracker } from './handTracker'
+import {
+  WorkerHandTracker,
+  workerInferenceSupported,
+  type HandDetectResult,
+} from './workerHandTracker'
 import { FaceTracker, FACE_FRAME_STRIDE } from './faceTracker'
 import { PoseTracker } from './PoseTracker'
 import { FrameScheduler, videoFrameSource } from './FrameScheduler'
@@ -73,6 +78,23 @@ function palmCenterOf(landmarks: Landmark[]): { x: number; y: number } {
 export class VisionEngine {
   private readonly camera = new CameraManager()
   private readonly tracker = new HandTracker()
+  /**
+   * Inference normally runs in a worker so an 80 ms model pass cannot freeze
+   * input and painting. `workerInference` records whether this session actually
+   * got the worker; the in-thread tracker stays as a fallback.
+   */
+  private readonly worker = new WorkerHandTracker({
+    onResult: (result, timestamp, ms) => this.onWorkerResult(result, timestamp, ms),
+    onError: (message) => {
+      useVisionStatus.getState().setStatus({
+        error: { code: 'model', detail: message },
+      })
+    },
+  })
+  private workerInference = false
+  /** Most recent hand readings, reused by frames that skip inference. */
+  private handReadings: HandReading[] = []
+  private inferenceCount = 0
   private readonly faces = new FaceTracker()
   private readonly pose = new PoseTracker()
   private readonly identity = new HandIdentityTracker()
@@ -178,6 +200,10 @@ export class VisionEngine {
     this.clearReconfigureTimer()
     this.stopLoop()
     this.tracker.close()
+    this.worker.close()
+    this.workerInference = false
+    this.handReadings = []
+    this.inferenceCount = 0
     this.faces.close()
     this.pose.close()
     this.stopLongTasks?.()
@@ -198,8 +224,10 @@ export class VisionEngine {
       tracking: 'idle',
       hands: 0,
       fps: 0,
+      inferenceFps: 0,
       inferenceMs: 0,
       delegate: null,
+      inferenceMode: null,
       cameraLabel: null,
       captureWidth: 0,
       captureHeight: 0,
@@ -442,8 +470,10 @@ export class VisionEngine {
       tracking: 'idle',
       hands: 0,
       fps: 0,
+      inferenceFps: 0,
       inferenceMs: 0,
       delegate: null,
+      inferenceMode: null,
       cameraLabel: null,
       captureWidth: 0,
       captureHeight: 0,
@@ -514,17 +544,32 @@ export class VisionEngine {
 
   private async loadTracker(generation: number, startLoopWhenReady: boolean): Promise<void> {
     useVisionStatus.getState().setStatus({ tracking: 'loading', error: null })
+    const options = {
+      delegate: this.trackerDelegate(),
+      maxHands: this.config.tracking.maxHands,
+      detectionConfidence: this.config.tracking.detectionConfidence,
+      trackingConfidence: this.config.tracking.trackingConfidence,
+    }
     try {
-      const delegate = await this.tracker.load({
-        delegate: this.trackerDelegate(),
-        maxHands: this.config.tracking.maxHands,
-        detectionConfidence: this.config.tracking.detectionConfidence,
-        trackingConfidence: this.config.tracking.trackingConfidence,
-      })
+      // Prefer the worker: it keeps the model off the thread that paints the
+      // cursor. If the worker cannot start (old browser, blocked module, wasm
+      // fetch failure), the in-thread tracker still works, just slower.
+      let delegate = options.delegate
+      if (workerInferenceSupported()) {
+        try {
+          delegate = await this.worker.load(options)
+        } catch {
+          delegate = await this.tracker.load(options)
+        }
+      } else {
+        delegate = await this.tracker.load(options)
+      }
+      this.workerInference = this.worker.loaded
       if (generation !== this.generation) return
       useVisionStatus.getState().setStatus({
         tracking: 'running',
         delegate: delegate === 'GPU' ? 'gpu' : 'cpu',
+        inferenceMode: this.workerInference ? 'worker' : 'main',
       })
       if (startLoopWhenReady) this.startLoop()
       else if (!this.looping) this.startLoop()
@@ -606,7 +651,9 @@ export class VisionEngine {
     this.loopStartedAt = this.windowStart
     this.lastHandSeenAt = 0
     this.frameCount = 0
+    this.inferenceCount = 0
     this.latestHandCount = 0
+    this.handReadings = []
     this.frameIntervalMs = 0
     this.scheduler = new FrameScheduler(videoFrameSource(video), {
       // Low power is a rate limit, not a different pipeline.
@@ -628,7 +675,6 @@ export class VisionEngine {
     if (!video || video.readyState < 2 || video.videoWidth === 0) return
     if (document.visibilityState === 'hidden') return
 
-    const started = performance.now()
     // The scheduler already enforces the rate limit; this guard only rejects a
     // repeated video frame, which the callback can deliver after a seek.
     if (video.currentTime === this.lastVideoTime) return
@@ -637,17 +683,10 @@ export class VisionEngine {
     const canvas = this.ensureCanvas(video)
     const context = this.context
     if (!canvas || !context) return
+    const started = performance.now()
     context.drawImage(video, 0, 0, canvas.width, canvas.height)
 
     this.lastTimestamp = Math.max(now, this.lastTimestamp + 0.01)
-
-    // Pose runs on its own cadence: hands need every frame, the shoulder frame
-    // does not. A pose pass never delays the hand pass for longer than one
-    // frame, because both read the same canvas.
-    // Hand inference runs first: its landmarks drive every interactive path.
-    // Pose is deferred until after listeners (see below) so its 8 Hz pass never
-    // adds latency to a hand frame.
-    const result = this.tracker.detect(canvas, this.lastTimestamp)
     this.frameCount += 1
     this.framesThisRun += 1
 
@@ -664,9 +703,63 @@ export class VisionEngine {
         faceMs: Math.round(faceMs * 10) / 10,
       })
     }
-    const faces = this.faceReadings
 
-    let handInferenceMs = 0
+    // Hand work is the only expensive pass. With the worker it is posted and
+    // this frame keeps whatever landmarks arrived last, so the cursor never
+    // waits for the model.
+    if (this.workerInference) {
+      this.submitHandFrame(canvas)
+    } else {
+      const inferenceStarted = performance.now()
+      const result = this.tracker.detect(canvas, this.lastTimestamp)
+      this.applyHandResult(result, this.lastTimestamp, performance.now() - inferenceStarted)
+    }
+
+    // Every captured frame is published. Previously a null model result emitted
+    // nothing, which froze the cursor on a slow machine.
+    this.emitFrame(started)
+
+    // The shoulder frame only feeds the next frame's normalisation, so the
+    // optional pose pass runs after hand results are already on screen.
+    this.posePass(canvas, this.lastTimestamp)
+
+    this.reportStatus(performance.now())
+  }
+
+  /** Posts a copy of the processing canvas to the inference worker. */
+  private submitHandFrame(canvas: HTMLCanvasElement): void {
+    if (this.worker.busy) return
+    const timestamp = this.lastTimestamp
+    void createImageBitmap(canvas)
+      .then((bitmap) => {
+        if (!this.running || !this.workerInference) {
+          bitmap.close()
+          return
+        }
+        this.worker.submit(bitmap, timestamp)
+      })
+      .catch(() => {
+        // A dropped frame is not fatal; the next video frame retries.
+      })
+  }
+
+  private onWorkerResult(result: HandDetectResult, timestamp: number, ms: number): void {
+    if (!this.running) return
+    this.applyHandResult(result, timestamp, ms)
+    // Publish immediately so landmark-driven UI does not wait for the next
+    // video frame.
+    this.emitFrame(performance.now())
+  }
+
+  /** Smoothing, gesture machines and identity for one model result. */
+  private applyHandResult(result: HandDetectResult | null, at: number, inferenceMs: number): void {
+    this.inferenceCount += 1
+    this.lastInference =
+      this.lastInference > 0 ? this.lastInference * 0.8 + inferenceMs * 0.2 : inferenceMs
+    this.diagnostics.recordHand(inferenceMs)
+    this.diagnostics.recordPipeline(inferenceMs)
+
+    const hands: HandReading[] = []
     if (result) {
       const handCount = Math.min(result.landmarks.length, this.config.tracking.maxHands)
       const ids = this.identity.assign(
@@ -680,49 +773,44 @@ export class VisionEngine {
             score: result.handedness[index]?.[0]?.score ?? 0,
           }
         }),
-        started,
+        at,
       )
 
-      const hands: HandReading[] = []
       for (let index = 0; index < handCount; index += 1) {
-        const reading = this.readHand(result, index, started, ids[index]!)
+        const reading = this.readHand(result, index, at, ids[index]!)
         if (reading) hands.push(reading)
       }
-      this.latestHandCount = hands.length
-      if (hands.length > 0) this.lastHandSeenAt = started
-      else this.expireGestures(started)
-
-      const inferenceMs = performance.now() - started
-      handInferenceMs = inferenceMs
-      this.lastInference =
-        this.lastInference > 0 ? this.lastInference * 0.8 + inferenceMs * 0.2 : inferenceMs
-      this.diagnostics.recordHand(inferenceMs)
-
-      const frame: FrameReading = {
-        timestamp: started,
-        hands,
-        faces,
-        pose: this.poseReading,
-        inferenceMs,
-        sourceTime: video.currentTime,
-      }
-      for (const listener of this.frameListeners) {
-        try {
-          listener(frame)
-        } catch {
-          // A view must never be able to break the shared loop.
-        }
-      }
     }
 
-    // The shoulder frame only feeds the next frame's normalisation, so the
-    // optional pose pass runs after hand results are already on screen.
-    const poseMs = this.posePass(canvas, this.lastTimestamp)
-    if (poseMs > 0 && handInferenceMs > 0) {
-      this.diagnostics.recordPipeline(handInferenceMs + poseMs)
-    }
+    this.handReadings = hands
+    this.latestHandCount = hands.length
+    if (hands.length > 0) this.lastHandSeenAt = at
+    else this.expireGestures(at)
 
-    this.reportStatus(performance.now())
+    useVisionStatus.getState().setStatus({
+      hands: hands.length,
+      inferenceMs: Math.round(this.lastInference * 10) / 10,
+    })
+  }
+
+  /** Publishes the newest frame reading to every subscribed workspace. */
+  private emitFrame(timestamp: number): void {
+    const video = this.camera.videoElement
+    const frame: FrameReading = {
+      timestamp,
+      hands: this.handReadings,
+      faces: this.faceReadings,
+      pose: this.poseReading,
+      inferenceMs: this.lastInference,
+      sourceTime: video?.currentTime ?? 0,
+    }
+    for (const listener of this.frameListeners) {
+      try {
+        listener(frame)
+      } catch {
+        // A view must never be able to break the shared loop.
+      }
+    }
   }
 
   /** Runs the pose pass when its cadence is due; returns its cost in ms. */
@@ -852,7 +940,9 @@ export class VisionEngine {
     if (now - this.statusAt < STATUS_INTERVAL_MS) return
     const elapsed = Math.max((now - this.windowStart) / 1000, 0.001)
     const fps = this.frameCount / elapsed
+    const inferenceFps = this.inferenceCount / elapsed
     this.frameCount = 0
+    this.inferenceCount = 0
     this.windowStart = now
     this.statusAt = now
 
@@ -864,6 +954,7 @@ export class VisionEngine {
     useVisionStatus.getState().setStatus({
       hands: this.latestHandCount,
       fps: Math.round(fps),
+      inferenceFps: Math.round(inferenceFps * 10) / 10,
       inferenceMs: Math.round(this.lastInference * 10) / 10,
       tracking,
       diagnostics: {
@@ -890,6 +981,14 @@ export class VisionEngine {
     const lowPowerInterval = this.config.performance.lowPower ? LOW_POWER_INTERVAL_MS : 0
     if (lowPowerInterval > 0) {
       scheduler.setMinInterval(lowPowerInterval)
+      return
+    }
+    if (this.workerInference) {
+      // The expensive pass is off-thread, so this loop only paints, copies a
+      // frame and reads pixels. Running it at camera cadence is what makes the
+      // cursor smooth while the model runs at its own, lower rate.
+      this.frameIntervalMs = 0
+      scheduler.setMinInterval(0)
       return
     }
 
