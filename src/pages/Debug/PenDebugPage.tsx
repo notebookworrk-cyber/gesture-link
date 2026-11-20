@@ -59,6 +59,8 @@ export function PenDebugPage() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const frameRef = useRef<FrameReading | null>(null)
+  const scratchRef = useRef<HTMLCanvasElement | null>(null)
+  const pixelsRef = useRef<ImageData | null>(null)
   const [textTick, setTextTick] = useState(0)
   const [captures, setCaptures] = useState<Array<MappingPair | null>>([null, null, null, null, null])
   const [captureNote, setCaptureNote] = useState<string | null>(null)
@@ -118,12 +120,18 @@ export function PenDebugPage() {
         context.fillRect(0, 0, width, height)
 
         if (mask) {
-          const pixels = context.createImageData(mask.width, mask.height)
-          pixels.data.set(mask.data)
-          const scratch = document.createElement('canvas')
-          scratch.width = mask.width
-          scratch.height = mask.height
-          scratch.getContext('2d')?.putImageData(pixels, 0, 0)
+          if (!scratchRef.current) scratchRef.current = document.createElement('canvas')
+          const scratch = scratchRef.current
+          if (scratch.width !== mask.width || scratch.height !== mask.height) {
+            scratch.width = mask.width
+            scratch.height = mask.height
+            pixelsRef.current = null
+          }
+          if (!pixelsRef.current || pixelsRef.current.width !== mask.width || pixelsRef.current.height !== mask.height) {
+            pixelsRef.current = context.createImageData(mask.width, mask.height)
+          }
+          pixelsRef.current.data.set(mask.data)
+          scratch.getContext('2d')?.putImageData(pixelsRef.current, 0, 0)
           context.save()
           if (mirror) {
             context.translate(width, 0)
@@ -135,7 +143,6 @@ export function PenDebugPage() {
         }
 
         const scaleX = mask ? width / mask.width : width
-        const scaleY = mask ? height / mask.height : height
         const toPixel = (point: { x: number; y: number }) => ({
           x: (mirror ? 1 - point.x : point.x) * width,
           y: point.y * height,
@@ -194,7 +201,6 @@ export function PenDebugPage() {
         context.font = '11px ui-monospace, monospace'
         context.fillText(`mask ${mask?.width ?? 0}x${mask?.height ?? 0}`, 8, height - 10)
         void scaleX
-        void scaleY
       }
       raf = requestAnimationFrame(draw)
     }
