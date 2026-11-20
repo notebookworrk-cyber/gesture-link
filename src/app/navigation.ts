@@ -26,11 +26,16 @@ export interface NavGroup {
   items: NavItem[]
 }
 
+/**
+ * The whiteboard is the product, so it owns `/`. Everything inherited from
+ * earlier builds is still reachable under "Other features" rather than being
+ * removed or hidden behind a developer menu.
+ */
 export const navigation: NavGroup[] = [
   {
     labelKey: 'nav.workspaceGroup',
     items: [
-      { to: '/', labelKey: 'nav.home', titleKey: 'nav.home', icon: House },
+      { to: '/', labelKey: 'nav.whiteboard', titleKey: 'page.whiteboard.title', icon: PenLine },
       {
         to: '/sign-reader',
         labelKey: 'nav.signReader',
@@ -52,14 +57,9 @@ export const navigation: NavGroup[] = [
     ],
   },
   {
-    labelKey: 'nav.studioGroup',
+    labelKey: 'nav.otherGroup',
     items: [
-      {
-        to: '/whiteboard',
-        labelKey: 'nav.whiteboard',
-        titleKey: 'page.whiteboard.title',
-        icon: PenLine,
-      },
+      { to: '/home', labelKey: 'nav.home', titleKey: 'nav.home', icon: House },
       { to: '/camera', labelKey: 'nav.camera', titleKey: 'page.camera.title', icon: Camera },
       { to: '/gallery', labelKey: 'nav.gallery', titleKey: 'page.gallery.title', icon: Image },
       {

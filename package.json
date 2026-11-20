@@ -1,7 +1,7 @@
 {
   "name": "gesture-link",
   "private": true,
-  "version": "5.0.0",
+  "version": "6.0.0",
   "type": "module",
   "description": "GestureLink — gesture intelligence, sign reading, air whiteboard and gesture camera in the browser.",
   "scripts": {

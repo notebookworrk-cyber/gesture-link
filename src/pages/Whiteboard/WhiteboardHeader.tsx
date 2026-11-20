@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom'
 import {
   Check,
   Download,
@@ -8,6 +9,7 @@ import {
   Save,
   TriangleAlert,
   Undo2,
+  PenLine,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { useI18n } from '@/localization/i18n'
@@ -33,6 +35,7 @@ export function WhiteboardHeader({ onOpenBoards, onOpenExport }: WhiteboardHeade
   const redo = useWhiteboard((state) => state.redo)
   const saveNow = useWhiteboard((state) => state.saveNow)
   const setPresentation = useWhiteboard((state) => state.setPresentation)
+  const navigate = useNavigate()
 
   const savedTime = savedAt ? new Date(savedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : null
 
@@ -67,6 +70,16 @@ export function WhiteboardHeader({ onOpenBoards, onOpenExport }: WhiteboardHeade
       </div>
 
       <div className={styles.topActions}>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<PenLine aria-hidden="true" />}
+          onClick={() => navigate('/settings?section=pen')}
+          title={t('settings.penCalibrate')}
+          aria-label={t('settings.penCalibrate')}
+        >
+          <span className={styles.hideNarrow}>{t('wb.penCalibrate')}</span>
+        </Button>
         <Button
           size="icon"
           variant="ghost"

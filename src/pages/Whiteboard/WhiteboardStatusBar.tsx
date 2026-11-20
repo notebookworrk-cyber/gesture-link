@@ -3,12 +3,15 @@ import {
   ChevronRight,
   Hand,
   Maximize,
+  PenLine,
   Plus,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
 import { useI18n } from '@/localization/i18n'
 import { objectsLabel } from '@/localization/counts'
+import { useSettings } from '@/settings/settingsStore'
+import type { MessageKey } from '@/localization/locales/en'
 import { useVisionStatus } from '@/vision/visionStatus'
 import { useWhiteboard } from '@/whiteboard/store'
 import styles from './whiteboard.module.css'
@@ -37,6 +40,10 @@ export function WhiteboardStatusBar({ onOpenPages }: WhiteboardStatusBarProps) {
   const gesture = useWhiteboard((state) => state.gesture)
   const camera = useVisionStatus((state) => state.camera)
   const tracking = useVisionStatus((state) => state.tracking)
+  const penPhase = useVisionStatus((state) => state.penPhase)
+  const penConfidence = useVisionStatus((state) => state.penConfidence)
+  const penEnabled = useSettings((state) => state.pen.enabled)
+  const penStatus = useSettings((state) => state.pen.showStatus)
 
   const zoomTo = useWhiteboard((state) => state.zoomTo)
   const resetView = useWhiteboard((state) => state.resetView)
@@ -61,6 +68,20 @@ export function WhiteboardStatusBar({ onOpenPages }: WhiteboardStatusBarProps) {
       : tracking === 'lost'
         ? t('wb.gestureLost')
         : t('wb.gestureTracking')
+
+  const phaseKeys: Record<typeof penPhase, MessageKey> = {
+    off: 'wb.penOff',
+    searching: 'wb.penSearching',
+    tracking: 'wb.penTracking',
+    'low-confidence': 'wb.penLow',
+    lost: 'wb.penLost',
+    reacquiring: 'wb.penSearching',
+  }
+  const penLabel = t(phaseKeys[penPhase]) +
+    (penPhase === 'tracking' || penPhase === 'low-confidence'
+      ? ` · ${formatNumber(Math.round(penConfidence * 100))}%`
+      : '')
+  const penTone = penPhase === 'tracking' ? 'ok' : penPhase === 'off' ? 'off' : 'warn'
 
   return (
     <footer className={styles.statusBar}>
@@ -153,6 +174,12 @@ export function WhiteboardStatusBar({ onOpenPages }: WhiteboardStatusBarProps) {
         {selectedCount > 0 ? (
           <span className={styles.selectedMeta}>
             {t('wb.selectedCount', { count: formatNumber(selectedCount) })}
+          </span>
+        ) : null}
+        {penEnabled && penStatus ? (
+          <span className={styles.gestureMeta} data-tone={penTone} title={t('wb.penConfidence', { value: formatNumber(Math.round(penConfidence * 100)) })}>
+            <PenLine aria-hidden="true" />
+            {penLabel}
           </span>
         ) : null}
         <span className={styles.gestureMeta} data-tone={gesture.enabled ? (camera === 'live' ? 'ok' : 'warn') : 'off'}>

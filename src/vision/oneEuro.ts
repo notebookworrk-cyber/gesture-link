@@ -41,8 +41,8 @@ function smoothingFactor(deltaSeconds: number, cutoff: number): number {
 }
 
 export class OneEuroFilter {
-  private readonly minCutoff: number
-  private readonly beta: number
+  private minCutoff: number
+  private beta: number
   private readonly dCutoff: number
   private x = new LowPass()
   private dx = new LowPass()
@@ -73,6 +73,12 @@ export class OneEuroFilter {
     this.lastRaw = value
     tolerateLongPause(this, dt)
     return output
+  }
+
+  /** Retunes the filter without discarding its current estimate. */
+  configure(options: OneEuroOptions): void {
+    if (options.minCutoff !== undefined) this.minCutoff = options.minCutoff
+    if (options.beta !== undefined) this.beta = options.beta
   }
 
   reset(): void {

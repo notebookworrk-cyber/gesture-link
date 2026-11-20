@@ -28,6 +28,11 @@ import { PROCESSING_WIDTH, type FaceReading, type FrameReading, type HandReading
 import { defaultVisionConfig, cameraNeedsRestart, trackerNeedsReload } from './config'
 import { nextAdaptiveState } from './adaptiveQuality'
 import { useVisionStatus, type VisionErrorCode } from './visionStatus'
+import { findCandidates, type FrameCandidate } from '@/pen/detect'
+import { gripOf, type Grip } from '@/pen/grip'
+import { PenTracker } from '@/pen/tracker'
+import { loadPenProfile } from '@/pen/profile'
+import type { PenProfile, PenReading } from '@/pen/types'
 
 type FrameListener = (frame: FrameReading) => void
 type GestureListener = (event: { gesture: StaticGestureId; handedness: Handedness; at: number }) => void
@@ -52,6 +57,8 @@ const ADAPTIVE_WARMUP_FRAMES = 12
 const RELEASE_GRACE_MS = 1200
 const RECONFIGURE_DEBOUNCE_MS = 300
 const ALL_PROCESSING_WIDTHS = [640, 480, 320]
+/** Pen segmentation runs on a small copy; 160 px is enough for a barrel tip. */
+const PEN_WIDTH = 160
 /** 2 s at 30 Hz; enough for a windowed sign, small enough to stay cheap. */
 const HISTORY_CAPACITY = 64
 
@@ -95,6 +102,20 @@ export class VisionEngine {
   /** Most recent hand readings, reused by frames that skip inference. */
   private handReadings: HandReading[] = []
   private inferenceCount = 0
+
+  // Physical pen tracking. The pass is cheap (160 px, hue mask, moments) and
+  // runs at camera cadence independently of the hand model.
+  private readonly penTracker = new PenTracker()
+  private penProfile: PenProfile | null = null
+  private penCanvas: HTMLCanvasElement | null = null
+  private penContext: CanvasRenderingContext2D | null = null
+  private lastPenImage: ImageData | null = null
+  private lastPenCandidates: FrameCandidate[] = []
+  private penReading: PenReading | null = null
+  private penEnabled = true
+  private penSampling = false
+  private penMs = 0
+  private penFrames = 0
   private readonly faces = new FaceTracker()
   private readonly pose = new PoseTracker()
   private readonly identity = new HandIdentityTracker()
@@ -228,6 +249,11 @@ export class VisionEngine {
       inferenceMs: 0,
       delegate: null,
       inferenceMode: null,
+      penCalibrated: this.penProfile !== null,
+      penPhase: this.penProfile ? 'searching' : 'off',
+      penConfidence: 0,
+      penMs: 0,
+      penFps: 0,
       cameraLabel: null,
       captureWidth: 0,
       captureHeight: 0,
@@ -249,7 +275,10 @@ export class VisionEngine {
     const previous = this.config
     this.config = next
 
-    if (previous.tracking.smoothing !== next.tracking.smoothing) this.resetSmoothers()
+    if (previous.tracking.smoothing !== next.tracking.smoothing) {
+      this.resetSmoothers()
+      this.penTracker.setSmoothing(next.tracking.smoothing)
+    }
     if (previous.performance.quality !== next.performance.quality) {
       this.adaptiveWidth = PROCESSING_WIDTH[next.performance.quality]
       this.adaptiveSlowFrames = 0
@@ -424,6 +453,68 @@ export class VisionEngine {
   }
 
   // ---------------------------------------------------------------------
+  // Physical pen
+  // ---------------------------------------------------------------------
+
+  /** Applies a calibrated pen profile. `null` disables pen tracking. */
+  setPenProfile(profile: PenProfile | null): void {
+    this.penProfile = profile
+    this.penTracker.reset()
+    this.penReading = null
+    useVisionStatus.getState().setStatus({
+      penCalibrated: profile !== null,
+      penPhase: profile ? 'searching' : 'off',
+      penConfidence: 0,
+    })
+  }
+
+  get penProfileSnapshot(): PenProfile | null {
+    return this.penProfile
+  }
+
+  /** Disables the pen pass when the feature is off in settings. */
+  setPenEnabled(on: boolean): void {
+    this.penEnabled = on
+    if (!on) {
+      this.penReading = null
+      this.lastPenImage = null
+      useVisionStatus.getState().setStatus({ penPhase: 'off', penConfidence: 0 })
+    } else if (this.penProfile) {
+      useVisionStatus.getState().setStatus({ penPhase: 'searching' })
+    }
+  }
+
+  /**
+   * Captures pen-resolution frames even without a profile. Calibration needs
+   * pixels before it has anything to segment with; otherwise nothing would be
+   * sampled and the first calibration could never happen.
+   */
+  setPenSampling(on: boolean): void {
+    this.penSampling = on
+    if (!on) this.lastPenImage = null
+  }
+
+  get penSamplingActive(): boolean {
+    return this.penSampling
+  }
+
+  /** Applies the user's smoothing and acceptance settings. */
+  setPenTuning(tuning: { smoothing?: number; minConfidence?: number }): void {
+    if (tuning.smoothing !== undefined) this.penTracker.setSmoothing(tuning.smoothing)
+    if (tuning.minConfidence !== undefined) this.penTracker.setMinConfidence(tuning.minConfidence)
+  }
+
+  /** The latest segmentation frame, used by the calibration screen. */
+  get penPixels(): ImageData | null {
+    return this.lastPenImage
+  }
+
+  /** Candidates from the last frame, for the diagnostics overlay. */
+  get penCandidateSnapshot(): FrameCandidate[] {
+    return this.lastPenCandidates
+  }
+
+  // ---------------------------------------------------------------------
   // Preview and subscriptions
   // ---------------------------------------------------------------------
 
@@ -464,6 +555,7 @@ export class VisionEngine {
     const generation = ++this.generation
     this.resetTrackingState()
     this.calibration = loadProfile()
+    this.penProfile = loadPenProfile()
     this.stopLongTasks = this.diagnostics.observeLongTasks()
     useVisionStatus.getState().setStatus({
       camera: 'starting',
@@ -474,6 +566,11 @@ export class VisionEngine {
       inferenceMs: 0,
       delegate: null,
       inferenceMode: null,
+      penCalibrated: this.penProfile !== null,
+      penPhase: this.penProfile ? 'searching' : 'off',
+      penConfidence: 0,
+      penMs: 0,
+      penFps: 0,
       cameraLabel: null,
       captureWidth: 0,
       captureHeight: 0,
@@ -652,6 +749,7 @@ export class VisionEngine {
     this.lastHandSeenAt = 0
     this.frameCount = 0
     this.inferenceCount = 0
+    this.penFrames = 0
     this.latestHandCount = 0
     this.handReadings = []
     this.frameIntervalMs = 0
@@ -689,6 +787,11 @@ export class VisionEngine {
     this.lastTimestamp = Math.max(now, this.lastTimestamp + 0.01)
     this.frameCount += 1
     this.framesThisRun += 1
+
+    // The pen pass is the fast tier: hue mask, moments and a tip estimate on a
+    // 160 px copy, independent of the model rate. It runs before inference so
+    // its result is published with this frame.
+    this.penReading = this.penPass(video, started)
 
     // Faces run on alternate frames: the hand landmarker owns most of the
     // per-frame budget, and sticker anchors do not need 30 Hz.
@@ -793,6 +896,86 @@ export class VisionEngine {
     })
   }
 
+  /** One segmentation + tracking pass on a small copy of the video frame. */
+  private penPass(video: HTMLVideoElement, now: number): PenReading | null {
+    const profile = this.penProfile
+    if (!this.penEnabled && !this.penSampling) {
+      this.penReading = null
+      return null
+    }
+    if (!profile && !this.penSampling) {
+      this.penReading = null
+      return null
+    }
+    const canvas = this.ensurePenCanvas(video)
+    const context = this.penContext
+    if (!canvas || !context) return this.penReading
+
+    const started = performance.now()
+    context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const image = context.getImageData(0, 0, canvas.width, canvas.height)
+    this.lastPenImage = image
+
+    // Sampling without a profile only feeds the calibration dialog.
+    if (!profile) {
+      this.lastPenCandidates = []
+      const sampleMs = performance.now() - started
+      this.penMs = this.penMs > 0 ? this.penMs * 0.8 + sampleMs * 0.2 : sampleMs
+      this.penFrames += 1
+      return null
+    }
+
+    const candidates = findCandidates(image, profile)
+    this.lastPenCandidates = candidates
+    const reading = this.penTracker.update(candidates, this.latestGrip(now), now)
+
+    const elapsed = performance.now() - started
+    this.penMs = this.penMs > 0 ? this.penMs * 0.8 + elapsed * 0.2 : elapsed
+    this.penFrames += 1
+    return reading
+  }
+
+  private ensurePenCanvas(video: HTMLVideoElement): HTMLCanvasElement | null {
+    if (!this.penCanvas) {
+      this.penCanvas = document.createElement('canvas')
+      // getImageData every frame needs a CPU-backed canvas; without this flag
+      // the readback stalls on the GPU.
+      this.penContext = this.penCanvas.getContext('2d', {
+        alpha: false,
+        willReadFrequently: true,
+      })
+    }
+    const aspect = video.videoHeight > 0 ? video.videoHeight / video.videoWidth : 0.75
+    const height = Math.max(1, Math.round(PEN_WIDTH * aspect))
+    if (this.penCanvas.width !== PEN_WIDTH || this.penCanvas.height !== height) {
+      this.penCanvas.width = PEN_WIDTH
+      this.penCanvas.height = height
+    }
+    return this.penCanvas
+  }
+
+  /**
+   * Grip point used to prove the barrel is actually held. The hand may be up to
+   * one inference old, so the accepted radius grows with its speed.
+   */
+  private latestGrip(now: number): Grip | null {
+    if (this.handReadings.length === 0) return null
+    const dominant = this.config.tracking.dominantHand
+    const hand =
+      dominant === 'any'
+        ? this.handReadings.reduce((best, item) => (item.score > best.score ? item : best), this.handReadings[0]!)
+        : this.handReadings.find((item) => item.handedness === (dominant === 'left' ? 'Left' : 'Right')) ??
+          this.handReadings[0]!
+    const grip = gripOf(hand)
+    if (!grip) return null
+    const age = this.lastHandSeenAt > 0 ? Math.max(0, now - this.lastHandSeenAt) / 1000 : 0
+    if (age > 0.7) return null
+    return {
+      ...grip,
+      radius: Math.min(0.24, grip.radius * (1 + Math.min(0.8, age * 1.5))),
+    }
+  }
+
   /** Publishes the newest frame reading to every subscribed workspace. */
   private emitFrame(timestamp: number): void {
     const video = this.camera.videoElement
@@ -803,6 +986,7 @@ export class VisionEngine {
       pose: this.poseReading,
       inferenceMs: this.lastInference,
       sourceTime: video?.currentTime ?? 0,
+      pen: this.penReading,
     }
     for (const listener of this.frameListeners) {
       try {
@@ -941,8 +1125,10 @@ export class VisionEngine {
     const elapsed = Math.max((now - this.windowStart) / 1000, 0.001)
     const fps = this.frameCount / elapsed
     const inferenceFps = this.inferenceCount / elapsed
+    const penFps = this.penFrames / elapsed
     this.frameCount = 0
     this.inferenceCount = 0
+    this.penFrames = 0
     this.windowStart = now
     this.statusAt = now
 
@@ -957,6 +1143,11 @@ export class VisionEngine {
       inferenceFps: Math.round(inferenceFps * 10) / 10,
       inferenceMs: Math.round(this.lastInference * 10) / 10,
       tracking,
+      penCalibrated: this.penProfile !== null,
+      penPhase: this.penReading?.phase ?? (this.penProfile ? 'searching' : 'off'),
+      penConfidence: Math.round((this.penReading?.confidence ?? 0) * 100) / 100,
+      penMs: Math.round(this.penMs * 10) / 10,
+      penFps: Math.round(penFps * 10) / 10,
       diagnostics: {
         ...this.diagnostics.snapshot(),
         // Scheduler drops are the frames this loop never processed.
@@ -1113,6 +1304,11 @@ export class VisionEngine {
     this.lastInference = 0
     this.framesThisRun = 0
     this.frameCount = 0
+    this.penTracker.reset()
+    this.penReading = null
+    this.lastPenCandidates = []
+    this.penFrames = 0
+    this.penMs = 0
     this.adaptiveWidth = PROCESSING_WIDTH[this.config.performance.quality]
     this.adaptiveCooldownUntil = 0
     this.adaptiveSlowFrames = 0

@@ -40,6 +40,27 @@ Status key:
 | Frame-loop latency pass | Done (build + unit) | Pose pass deferred after hand delivery, adaptive width, dynamic frame pacing with 12 ms UI headroom, fewer per-frame allocations, signature-gated React state, cached overlay bounds, video-paced studio redraw, no video-overlay blur. No measured speed claim until a real webcam session. |
 | Honest docs, no untested accuracy claims | Done (build) | Seven reports; all real-camera items explicitly marked hardware pending. |
 
+## GestureLink 6.0 requirements
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Whiteboard is the root route; Home under Other features | Done (unit) | `src/app/navigation.ts`, `src/app/App.tsx`, `tests/product6.test.ts`. |
+| Earlier features preserved | Done (unit) | All previous routes remain in the nav and Settings → Other features; `tests/product6.test.ts`. |
+| Worker inference, no main-thread model pass | Done (build) | `handWorker.ts`, `workerHandTracker.ts`, emitted worker bundle; main-thread fallback retained. |
+| Every video frame published | Done (build) | `VisionEngine.emitFrame` called from `processFrame` and on worker results. |
+| Physical blue pen as primary cursor | Done (unit) | `src/pen/*`; synthetic-frame tests in `tests/penTracking.test.ts`. |
+| No blue background mistaken for the pen | Done (unit) | Colour + aspect/area gates in `findCandidates`; grip gate in `PenTracker`; calibration histogram subtraction. |
+| No faked detection, no joined strokes after loss | Done (unit) | `tip: null` on loss, filter reset, reacquire requires 3 frames; tests cover both. |
+| Thumb pointer, index left, middle right | Done (unit) | `handMouse.ts`, `ClickSequencer`, `tests/interaction.test.ts`. |
+| Single click toggles ink, double click eraser | Done (unit) | `reduceInteraction` + CanvasStage intent; `tests/interaction.test.ts`. |
+| No repeated clicks while held; toolbars never start strokes | Done (unit) | Finger-release latch and cooldown; DOM activation is separate from canvas intent. |
+| Blue default ink | Done (unit) | `defaultBrush.color = '#3f6df0'`; `tests/product6.test.ts`. |
+| Typed interaction state machine | Done (unit) | `src/interaction/stateMachine.ts` with IDLE, PEN_READY, DRAWING, ERASING, SELECTING, SHAPE and TRACKING_LOST. |
+| Calibration UI | Done (build) | `PenCalibrationDialog` with 6+6 samples, result summary and retry. |
+| Settings sections and six locales | Done (build + i18n tests) | Pen, Hand mouse, Whiteboard, Privacy, Other features; `tests/i18n.test.ts`. |
+| Pen state/confidence in the whiteboard | Done (build) | Status bar chip and settings readout from `visionStatus`. |
+| Real pen accuracy and measured performance | Hardware pending | Needs the user's webcam, pen and lighting; no numbers claimed. |
+
 ## Still open
 
 | Item | Status |

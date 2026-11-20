@@ -301,6 +301,37 @@
   height: 100%;
 }
 
+/* Thumb pointer. Fixed to the viewport so the hand mouse can reach the header
+   and toolbars, not just the canvas. */
+.handPointer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-overlay, 60);
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border: 1.5px dashed var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 120ms ease;
+}
+
+.handPointer[data-visible='true'] {
+  opacity: 0.85;
+  visibility: visible;
+}
+
+.handPointer::after {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 .gestureHud {
   position: absolute;
   top: 10px;

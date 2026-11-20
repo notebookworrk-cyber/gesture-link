@@ -591,6 +591,24 @@ export interface GestureCursor {
   fist: boolean
 }
 
+/** Physical pen tip cursor. Coordinates are canvas pixels. */
+export interface PenCursor {
+  x: number
+  y: number
+  drawing: boolean
+  erasing: boolean
+  /** True when the tip was extrapolated past an occluded barrel end. */
+  estimated: boolean
+  /** 0..1, drawn as an arc so the user can see weak locks. */
+  confidence: number
+}
+
+/** Thumb pointer shown only while the hand-mouse posture is held. */
+export interface HandPointer {
+  x: number
+  y: number
+}
+
 export interface OverlayOptions {
   view: SceneOptions['view']
   width: number
@@ -606,6 +624,8 @@ export interface OverlayOptions {
   laserSettings: LaserSettings
   now: number
   gesture: GestureCursor | null
+  pen: PenCursor | null
+  handPointer: HandPointer | null
   labels?: { locked: string }
 }
 
@@ -751,6 +771,52 @@ function drawRuler(ctx: CanvasRenderingContext2D, options: OverlayOptions): void
   ctx.restore()
 }
 
+function drawPenCursor(ctx: CanvasRenderingContext2D, options: OverlayOptions): void {
+  const cursor = options.pen
+  if (!cursor) return
+  const { theme } = options
+  const color = cursor.erasing ? theme.danger : cursor.drawing ? theme.accent : theme.text2
+  ctx.save()
+  ctx.strokeStyle = color
+  ctx.fillStyle = color
+  ctx.lineWidth = 1.4
+  if (cursor.estimated) ctx.setLineDash([3, 2])
+  ctx.beginPath()
+  ctx.arc(cursor.x, cursor.y, cursor.drawing ? 8 : 11, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.beginPath()
+  ctx.arc(cursor.x, cursor.y, cursor.drawing ? 3 : 2.2, 0, Math.PI * 2)
+  ctx.fill()
+  if (cursor.confidence < 0.95) {
+    ctx.globalAlpha = 0.55
+    ctx.beginPath()
+    ctx.arc(cursor.x, cursor.y, 15, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cursor.confidence)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function drawHandPointer(ctx: CanvasRenderingContext2D, options: OverlayOptions): void {
+  const pointer = options.handPointer
+  if (!pointer) return
+  const { theme } = options
+  ctx.save()
+  ctx.strokeStyle = theme.accent
+  ctx.fillStyle = theme.accent
+  ctx.lineWidth = 1.2
+  ctx.globalAlpha = 0.75
+  ctx.setLineDash([2, 3])
+  ctx.beginPath()
+  ctx.arc(pointer.x, pointer.y, 13, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.beginPath()
+  ctx.arc(pointer.x, pointer.y, 3, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
 function drawGestureCursor(ctx: CanvasRenderingContext2D, options: OverlayOptions): void {
   const cursor = options.gesture
   if (!cursor) return
@@ -828,6 +894,8 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, options: OverlayOptio
   drawLaser(ctx, options)
   drawSelection(ctx, options)
   drawGestureCursor(ctx, options)
+  drawPenCursor(ctx, options)
+  drawHandPointer(ctx, options)
   ctx.restore()
 }
 

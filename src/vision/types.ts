@@ -1,9 +1,10 @@
+import type { PenReading } from '@/pen/types'
+
 export interface Landmark {
   x: number
   y: number
   z: number
 }
-
 export type Handedness = 'Left' | 'Right'
 
 export type StaticGestureId =
@@ -79,6 +80,8 @@ export interface FrameReading {
   inferenceMs: number
   /** Timestamp of the source video frame, when the browser exposes it. */
   sourceTime: number
+  /** Physical pen estimate, null when no profile is calibrated. */
+  pen?: PenReading | null
 }
 
 /** MediaPipe pose landmark indices we care about. */

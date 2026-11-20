@@ -5,6 +5,14 @@ import { useI18n } from '@/localization/i18n'
 import { useSettings } from '@/settings/settingsStore'
 import { getVisionEngine } from '@/vision/VisionEngine'
 import { useVisionStatus } from '@/vision/visionStatus'
+import { ClickSequencer, type ClickEvent } from '@/interaction/clickSequencer'
+import {
+  activateElement,
+  interactiveAt,
+  thumbToScreen,
+  updateHover,
+} from '@/interaction/handMouse'
+import { baseModeForTool, reduceInteraction, type InteractionMode } from '@/interaction/stateMachine'
 import { isInkTool, isShapeTool, shapeFromTool } from '@/whiteboard/defaults'
 import {
   objectBounds,
@@ -31,6 +39,7 @@ import {
   readThemeColors,
   type GestureCursor,
   type LaserPoint,
+  type PenCursor,
   type ThemeColors,
 } from '@/whiteboard/render'
 import {
@@ -120,6 +129,17 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
   const gesturePanRef = useRef<{ x: number; y: number } | null>(null)
   const gestureEraseRef = useRef<Point | null>(null)
   const fistHistoryRef = useRef(false)
+
+  // Physical pen + hand mouse. The pen tip is the canvas cursor; the thumb is
+  // the UI pointer and only exists while the mouse posture is held.
+  const penCursorRef = useRef<PenCursor | null>(null)
+  const penIntentRef = useRef<'draw' | 'erase' | null>(null)
+  const penActiveRef = useRef(false)
+  const penEraseHistoryRef = useRef(false)
+  const penModeRef = useRef<InteractionMode>('pen-ready')
+  const clickRef = useRef<ClickSequencer | null>(null)
+  const hoverRef = useRef<Element | null>(null)
+  const handPointerElRef = useRef<HTMLDivElement>(null)
   const requestedImagesRef = useRef(new Set<string>())
   const labelsRef = useRef({ locked: '' })
   const onPickImageRef = useRef(onPickImage)
@@ -210,6 +230,8 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
       laserSettings: state.laser,
       now,
       gesture: state.gesture.showCursor ? gestureRef.current : null,
+      pen: useSettings.getState().pen.showCursor ? penCursorRef.current : null,
+      handPointer: null,
       labels: labelsRef.current,
     })
   }
@@ -270,7 +292,7 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
   // ------------------------------------------------------------ draw session
   const beginDrawAt = (
     point: Point,
-    source: 'pointer' | 'gesture',
+    source: 'pointer' | 'gesture' | 'pen',
     constrain: boolean,
     pressure?: number,
   ) => {
@@ -830,6 +852,209 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
     }
   }, [])
 
+  // -------------------------------------------------------- pen and hand mouse
+  useEffect(() => {
+    const engine = getVisionEngine()
+    const sequencer = new ClickSequencer({
+      doubleMs: useSettings.getState().handMouse.doubleClickMs,
+    })
+    clickRef.current = sequencer
+    let lastTool = useWhiteboard.getState().tool
+
+    const isOverCanvasClient = (clientX: number, clientY: number): boolean => {
+      const element = document.elementFromPoint(clientX, clientY)
+      return element === overlayRef.current || element === sceneRef.current
+    }
+
+    const clientOf = (x: number, y: number): { x: number; y: number } => {
+      const rect = containerRef.current?.getBoundingClientRect()
+      return rect ? { x: rect.left + x, y: rect.top + y } : { x, y }
+    }
+
+    const hideHandPointer = () => {
+      const element = handPointerElRef.current
+      if (element) delete element.dataset.visible
+      if (hoverRef.current) {
+        hoverRef.current.removeAttribute('data-hand-hover')
+        hoverRef.current = null
+      }
+    }
+
+    const stopPenStroke = () => {
+      if (!penActiveRef.current) return
+      penActiveRef.current = false
+      penEraseHistoryRef.current = false
+      if (
+        interactionRef.current &&
+        ['stroke', 'shape', 'laser'].includes(interactionRef.current.kind)
+      ) {
+        endDraw()
+      }
+    }
+
+    const applyPenClick = (event: ClickEvent) => {
+      const state = useWhiteboard.getState()
+      if (event.button === 'right') {
+        penIntentRef.current = null
+      } else if (event.count === 2) {
+        penIntentRef.current = penIntentRef.current === 'erase' ? null : 'erase'
+      } else {
+        penIntentRef.current = penIntentRef.current === 'draw' ? null : 'draw'
+      }
+      penModeRef.current =
+        penIntentRef.current === 'draw'
+          ? 'drawing'
+          : penIntentRef.current === 'erase'
+            ? 'erasing'
+            : baseModeForTool(state.tool)
+    }
+
+    const unsubscribeSettings = useSettings.subscribe((next, previous) => {
+      if (next.handMouse.doubleClickMs !== previous.handMouse.doubleClickMs) {
+        sequencer.setStrokeWindow(next.handMouse.doubleClickMs)
+      }
+    })
+
+    const unsubscribe = engine.subscribeFrames((frame) => {
+      const state = useWhiteboard.getState()
+      const settings = useSettings.getState()
+      const pen = frame.pen ?? null
+      const { width, height } = sizeRef.current
+      const penTracked = Boolean(pen?.tip && pen.canDraw && pen.phase === 'tracking')
+
+      // The toolbar owns the selected tool; a change cancels any click intent.
+      if (lastTool !== state.tool) {
+        lastTool = state.tool
+        penIntentRef.current = null
+        penModeRef.current = baseModeForTool(state.tool)
+      }
+
+      // ---- hand mouse: thumb pointer and index/middle clicks. Clicks are
+      // suppressed while the pen is in the grip, because a flexed index during
+      // writing is indistinguishable from a click.
+      const hand = settings.pen.enabled || settings.handMouse.enabled
+        ? pickGestureHand(frame.hands, settings.tracking.dominantHand)
+        : null
+      if (hand && !penTracked) {
+        const viewport = { width: window.innerWidth, height: window.innerHeight }
+        const thumb = thumbToScreen(hand, settings.handMouse.reach, mirrorRef.current, viewport)
+        const events = sequencer.step(
+          { indexDown: !hand.fingers.index, middleDown: !hand.fingers.middle },
+          frame.timestamp,
+        )
+        for (const event of events) {
+          const target = interactiveAt(thumb.x, thumb.y)
+          if (target) {
+            hoverRef.current = updateHover(target, hoverRef.current)
+            activateElement(target, event.button, thumb.x, thumb.y)
+            continue
+          }
+          if (isOverCanvasClient(thumb.x, thumb.y)) applyPenClick(event)
+        }
+
+        if (settings.handMouse.enabled && settings.handMouse.showPointer && sequencer.armed) {
+          const element = handPointerElRef.current
+          if (element) {
+            element.style.transform = `translate3d(${thumb.x}px, ${thumb.y}px, 0)`
+            element.dataset.visible = 'true'
+          }
+          hoverRef.current = updateHover(interactiveAt(thumb.x, thumb.y), hoverRef.current)
+        } else {
+          hideHandPointer()
+        }
+      } else {
+        sequencer.reset()
+        hideHandPointer()
+      }
+
+      // ---- physical pen: the primary cursor and the only ink source.
+      if (!settings.pen.enabled || !pen || !pen.tip) {
+        penCursorRef.current = null
+        stopPenStroke()
+        if (penModeRef.current !== 'tracking-lost' && penModeRef.current !== 'pen-ready') {
+          penModeRef.current = reduceInteraction(penModeRef.current, { type: 'pen', tracking: false }, false)
+        }
+        scheduleOverlay()
+        return
+      }
+
+      const tipX = (mirrorRef.current ? 1 - pen.tip.x : pen.tip.x) * width
+      const tipY = pen.tip.y * height
+      const client = clientOf(tipX, tipY)
+      const overCanvas = isOverCanvasClient(client.x, client.y)
+      const eraseTool = state.tool === 'eraser'
+      const eraseIntent = penIntentRef.current === 'erase'
+
+      penCursorRef.current = {
+        x: tipX,
+        y: tipY,
+        drawing: penTracked && !eraseTool && penIntentRef.current === 'draw',
+        erasing: penTracked && (eraseTool || eraseIntent),
+        estimated: pen.estimated,
+        confidence: pen.confidence,
+      }
+
+      if (!penTracked) {
+        penModeRef.current = reduceInteraction(penModeRef.current, { type: 'pen', tracking: false }, false)
+        stopPenStroke()
+        scheduleOverlay()
+        return
+      }
+
+      penModeRef.current =
+        penIntentRef.current === 'draw'
+          ? 'drawing'
+          : penIntentRef.current === 'erase'
+            ? 'erasing'
+            : reduceInteraction(penModeRef.current, { type: 'pen', tracking: true }, true)
+
+      // A cursor over the toolbar must never start or extend a stroke. The
+      // press is outside the drawing surface, so the stroke ends here.
+      if (!overCanvas) {
+        stopPenStroke()
+        penEraseHistoryRef.current = false
+        scheduleOverlay()
+        return
+      }
+
+      const world = toWorld({ x: tipX, y: tipY })
+
+      if (eraseTool || eraseIntent) {
+        stopPenStroke()
+        if (!penEraseHistoryRef.current) {
+          state.beginHistory('pen-erase')
+          penEraseHistoryRef.current = true
+        }
+        state.eraseAt(world, state.eraser.mode)
+        scheduleOverlay()
+        return
+      }
+
+      penEraseHistoryRef.current = false
+
+      if (penIntentRef.current === 'draw') {
+        const active = interactionRef.current
+        if (!penActiveRef.current || !active) {
+          beginDrawAt(world, 'pen', false)
+          penActiveRef.current = interactionRef.current !== null
+        } else if (active.kind === 'stroke' || active.kind === 'shape' || active.kind === 'laser') {
+          continueDrawAt(world)
+        }
+      } else if (penActiveRef.current) {
+        stopPenStroke()
+      }
+      scheduleOverlay()
+    })
+
+    return () => {
+      unsubscribe()
+      unsubscribeSettings()
+      clickRef.current = null
+      penCursorRef.current = null
+      hideHandPointer()
+    }
+  }, [])
+
   // -------------------------------------------------------------- lifecycle
   useEffect(() => {
     const container = containerRef.current
@@ -997,6 +1222,8 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
     >
       <canvas ref={sceneRef} className={styles.canvas} aria-hidden="true" />
       <canvas ref={overlayRef} className={styles.canvas} aria-hidden="true" />
+      {/* Viewport pointer for the hand mouse; positioned from the frame loop. */}
+      <div ref={handPointerElRef} className={styles.handPointer} aria-hidden="true" />
 
       {gestureActive ? (
         <div className={styles.gestureHud} data-tone={cameraLive ? 'ok' : 'warn'} role="status">

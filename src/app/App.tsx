@@ -21,9 +21,11 @@ export function App() {
     <HashRouter>
       <AppShell>
         <Routes>
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={<WhiteboardPage />} />
+          <Route path="/home" element={<HomePage />} />
           <Route path="/sign-reader" element={<SignReaderPage />} />
-          <Route path="/whiteboard" element={<WhiteboardPage />} />
+          {/* Old bookmarks still land on the whiteboard. */}
+          <Route path="/whiteboard" element={<Navigate to="/" replace />} />
           <Route path="/camera" element={<GestureCameraPage />} />
           <Route path="/training" element={<TrainingPage />} />
           <Route path="/calibration" element={<CalibrationPage />} />

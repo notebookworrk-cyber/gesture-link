@@ -161,6 +161,14 @@ canvas {
   background-color: var(--stroke-3);
 }
 
+/* Hand-mouse hover. The pointer is a thumb, not a mouse, so the target has to
+   say it will be activated. Applied by src/interaction/handMouse.ts. */
+[data-hand-hover='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
 /* ---------- shared utilities ---------- */
 
 .sr-only {

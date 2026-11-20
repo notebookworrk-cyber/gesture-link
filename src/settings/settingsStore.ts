@@ -77,6 +77,30 @@ export interface PerformanceSettings {
   lowPower: boolean
 }
 
+/** Physical blue-pen tracking and the whiteboard cursor it drives. */
+export interface PenSettings {
+  enabled: boolean
+  /** One Euro band passed to the tracker; 0 raw, 1 heavy. */
+  smoothing: number
+  /** Score below which a candidate is not accepted. */
+  minConfidence: number
+  /** Draw the tip cursor on the canvas. */
+  showCursor: boolean
+  /** Show the last tracking state in the whiteboard status bar. */
+  showStatus: boolean
+}
+
+/** Hand-as-mouse: thumb pointer, index/middle clicks. */
+export interface HandMouseSettings {
+  enabled: boolean
+  /** Amplifies hand travel, same meaning as the gesture reach control. */
+  reach: number
+  /** A second click inside this window is a double click. */
+  doubleClickMs: number
+  /** Show the thumb pointer while the mouse posture is held. */
+  showPointer: boolean
+}
+
 /** Advanced recognition controls consumed by the recognition event pipeline. */
 export interface RecognitionSettingsState {
   preset: RecognitionPreset
@@ -154,6 +178,8 @@ export interface SettingsState {
   camera: CameraSettings
   tracking: TrackingSettings
   performance: PerformanceSettings
+  pen: PenSettings
+  handMouse: HandMouseSettings
   accessibility: AccessibilitySettings
   captions: CaptionSettings
   gestures: GestureSettings
@@ -164,6 +190,8 @@ export interface SettingsState {
   setCamera: (patch: Partial<CameraSettings>) => void
   setTracking: (patch: Partial<TrackingSettings>) => void
   setPerformance: (patch: Partial<PerformanceSettings>) => void
+  setPen: (patch: Partial<PenSettings>) => void
+  setHandMouse: (patch: Partial<HandMouseSettings>) => void
   /** One-click low-cost combination for slow machines. */
   setFastMode: () => void
   setAccessibility: (patch: Partial<AccessibilitySettings>) => void
@@ -231,6 +259,21 @@ export const defaultPerformance: PerformanceSettings = {
   delegate: 'auto',
   debug: false,
   lowPower: false,
+}
+
+export const defaultPen: PenSettings = {
+  enabled: true,
+  smoothing: 0.5,
+  minConfidence: 0.52,
+  showCursor: true,
+  showStatus: true,
+}
+
+export const defaultHandMouse: HandMouseSettings = {
+  enabled: false,
+  reach: 0.86,
+  doubleClickMs: 260,
+  showPointer: true,
 }
 
 export const defaultAccessibility: AccessibilitySettings = {
@@ -387,6 +430,8 @@ export const useSettings = create<SettingsState>()(
       camera: defaultCamera,
       tracking: defaultTracking,
       performance: defaultPerformance,
+      pen: defaultPen,
+      handMouse: defaultHandMouse,
       accessibility: defaultAccessibility,
       captions: { ...defaultCaptionSettings },
       gestures: defaultGestures,
@@ -398,6 +443,8 @@ export const useSettings = create<SettingsState>()(
       setCamera: (patch) => set({ camera: { ...get().camera, ...patch } }),
       setTracking: (patch) => set({ tracking: { ...get().tracking, ...patch } }),
       setPerformance: (patch) => set({ performance: { ...get().performance, ...patch } }),
+      setPen: (patch) => set({ pen: { ...get().pen, ...patch } }),
+      setHandMouse: (patch) => set({ handMouse: { ...get().handMouse, ...patch } }),
       setFastMode: () =>
         set((state) => ({
           performance: { ...state.performance, quality: 'low', adaptive: true, lowPower: false },
@@ -437,6 +484,8 @@ export const useSettings = create<SettingsState>()(
         camera: state.camera,
         tracking: state.tracking,
         performance: state.performance,
+        pen: state.pen,
+        handMouse: state.handMouse,
         accessibility: state.accessibility,
         captions: state.captions,
         gestures: state.gestures,
@@ -452,6 +501,8 @@ export const useSettings = create<SettingsState>()(
           camera: { ...current.camera, ...saved.camera },
           tracking: { ...current.tracking, ...saved.tracking },
           performance: { ...current.performance, ...saved.performance },
+          pen: { ...current.pen, ...saved.pen },
+          handMouse: { ...current.handMouse, ...saved.handMouse },
           accessibility: { ...current.accessibility, ...saved.accessibility },
           captions: { ...current.captions, ...saved.captions },
           recognition: { ...current.recognition, ...saved.recognition },

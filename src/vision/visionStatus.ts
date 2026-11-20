@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { DiagnosticsSnapshot } from './TrackingDiagnostics'
+import type { PenPhase } from '@/pen/types'
 
 export type CameraPhase = 'idle' | 'starting' | 'live' | 'paused' | 'error'
 export type TrackingPhase = 'idle' | 'loading' | 'running' | 'lost' | 'error'
@@ -60,6 +61,15 @@ export interface VisionStatus {
   poseMs: number
   /** True once a pose frame has produced a usable shoulder frame. */
   shoulderFrameReady: boolean
+  /** Whether a physical-pen profile has been calibrated. */
+  penCalibrated: boolean
+  /** Pen tracking state; 'off' until a profile exists. */
+  penPhase: PenPhase | 'off'
+  penConfidence: number
+  /** Cost of one pen segmentation pass, in ms. */
+  penMs: number
+  /** Pen passes per second. */
+  penFps: number
   diagnostics: DiagnosticsSnapshot
   error: VisionError | null
   setStatus: (patch: Partial<Omit<VisionStatus, 'setStatus'>>) => void
@@ -87,6 +97,11 @@ const initial = {
   poseDelegate: null,
   poseMs: 0,
   shoulderFrameReady: false,
+  penCalibrated: false,
+  penPhase: 'off' as VisionStatus['penPhase'],
+  penConfidence: 0,
+  penMs: 0,
+  penFps: 0,
   diagnostics: { ...emptyDiagnostics },
   error: null,
 }

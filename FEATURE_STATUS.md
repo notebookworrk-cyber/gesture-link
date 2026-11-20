@@ -8,6 +8,29 @@ claimed from a headless test.
 Last updated: GestureLink 5.0 (number sequences, hand and face gestures, one
 event path, version 5.0.0).
 
+## GestureLink 6.0 (`feat/6.0`, in progress)
+
+The product is now whiteboard-first: `/` is the board, Home and the earlier
+workspaces live under **Other features** and in Settings → **Other features**.
+The physical blue pen has a real segmentation/tracking subsystem, a calibration
+dialog, a click-driven drawing state machine and a hand-controlled mouse.
+
+- **Completed in code and unit tests:** worker-based hand inference with a
+  main-thread fallback; frame publication at camera cadence; separate video
+  fps and inference fps in the preview; pen colour/geometry/tracker modules;
+  two-step background-vs-pen calibration; click sequencing (single, double,
+  right click, hold latch); typed interaction states; thumb pointer and DOM
+  activation; blue default ink; six-locale settings and navigation.
+- **Verified:** typecheck, lint, tests (356 tests in 41 files at this milestone)
+  and production build, including the emitted `handWorker-*.js` bundle.
+- **Hardware pending:** real pen accuracy, real lighting, the feel of the cursor
+  and any fps/latency improvement. The previously reported 12 fps / 80 ms was
+  measured by the user on their i7-6500U before this work; it is a baseline,
+  **not** a new measurement. No new performance or accuracy number is claimed.
+
+See [`DEVELOPMENT_REPORT.md`](./DEVELOPMENT_REPORT.md) for the 6.0 design and
+[`DEVELOPMENT_AUDIT.md`](./DEVELOPMENT_AUDIT.md) for the Phase 0 findings.
+
 ## GestureLink 5.0 summary
 
 - **Number sequences:** a new reader mode appends stable digits into one

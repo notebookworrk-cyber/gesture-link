@@ -36,7 +36,7 @@ const moduleIcons: Record<Exclude<ModuleId, 'gallery'>, LucideIcon> = {
 
 const moduleRoutes: Partial<Record<ModuleId, string>> = {
   signReader: '/sign-reader',
-  whiteboard: '/whiteboard',
+  whiteboard: '/',
   camera: '/camera',
   training: '/training',
   gestures: '/gestures',
@@ -115,7 +115,7 @@ export function HomePage() {
                 {t('home.primaryAction')}
               </LinkButton>
               <LinkButton
-                to="/whiteboard"
+                to="/"
                 variant="secondary"
                 icon={<PenLine aria-hidden="true" />}
               >

@@ -109,6 +109,71 @@ Gates after this pass: typecheck clean, lint clean, **313 tests in 37 files**,
 production build successful. No fps or latency number is claimed: that needs a
 real webcam on the target machine.
 
+## GestureLink 6.0 — whiteboard-first build
+
+### Why the loop changed first
+
+The user's measured baseline on the target laptop was 12 fps (~80 ms per
+frame). Reading the loop showed three causes: one min-interval throttling the
+whole pipeline, synchronous MediaPipe inference inside the frame callback, and
+no frame published when the model returned null. Adding pen segmentation on top
+would have made that worse, so inference moved into a module worker before any
+pen work began. The worker receives transferable `ImageBitmap`s and returns
+plain landmark arrays; at most one frame is in flight. The in-thread tracker is
+kept as an explicit fallback, and the preview prints `worker` or `main` next to
+the measured rates so the two tiers cannot be confused.
+
+The loop now publishes every video frame with the newest landmarks. In worker
+mode there is no pacing cap on the cheap passes: painting, pen segmentation and
+overlay updates run at camera cadence while the model runs at its own rate. The
+preview reports video fps, inference passes/s, inference ms, processing width,
+delegate and mode.
+
+### Pen subsystem
+
+- `src/pen/color.ts` builds a hue-window mask from the **calibrated** profile.
+  There is no hardcoded blue and no acceptance based on colour alone.
+- `src/pen/components.ts` and `geometry.ts` find connected components and fit
+  an oriented bar from second moments. A full-frame blue field and a blue
+  square are both rejected by the area/aspect gates.
+- `src/pen/grip.ts` locates the thumb/index pinch and only accepts a barrel that
+  passes through that shaft. This is what stops a blue desk from becoming a
+  cursor.
+- `src/pen/tracker.ts` implements SEARCHING → REACQUIRING → TRACKING with
+  LOW_CONFIDENCE and LOST. A new lock needs three consecutive good frames;
+  a loss reports `tip: null`. The filter resets across a loss so no line is
+  interpolated from a stale position.
+- `src/pen/profile.ts` implements two-step calibration (empty scene, then pen)
+  using subtracted hue histograms. A blue background contributes to both steps
+  and cancels out. The profile is stored in localStorage.
+- `PenCalibrationDialog` collects six frames per step, shows the guide box and
+  progress, refuses to save when the difference is too small, and applies the
+  result to the live engine.
+
+### Interaction rules
+
+`ClickSequencer` arms only after a held open posture, requires a deliberate
+press, latches until the finger is seen released, owns the double-click window
+and applies a cooldown. `reduceInteraction` keeps drawing, erasing, selection
+and tracking loss in one typed state. In the canvas, a DOM click over a toolbar
+activates that control and never changes pen intent, and the pen only draws
+when the tip is over the canvas. Clicks are suppressed while the pen is in the
+grip, because a flexed index during writing is visually identical to a click;
+the user releases the pen to toggle ink (click) or the eraser (double click).
+
+Tracking loss ends the current stroke. When the pen is reacquired a new stroke
+starts only if the drawing intent is still active, so strokes are never joined.
+The eraser is a mode, not a stroke.
+
+### Verification boundary
+
+All of the above is covered by deterministic unit tests on synthetic frames.
+The automated browser has no real camera image, so real pen hue, real grip
+association, real click comfort and any speed improvement remain **hardware
+pending**. The 12 fps figure in `DEVELOPMENT_AUDIT.md` is the user's historical
+measurement, not a result of this build. Run `npm run verify` and then test with
+the physical pen before recording new numbers.
+
 ## Verification boundary
 
 The automated browser camera is synthetic: it has no hands and no face. All

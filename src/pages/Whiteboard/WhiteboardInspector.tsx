@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/Controls'
 import { useI18n } from '@/localization/i18n'
 import type { MessageKey } from '@/localization/locales/en'
+import { useSettings } from '@/settings/settingsStore'
 import { getVisionEngine } from '@/vision/VisionEngine'
 import { useVisionStatus } from '@/vision/visionStatus'
 import {
@@ -122,6 +123,8 @@ export function WhiteboardInspector({ onPickImage }: InspectorProps) {
   const viewport = useWhiteboard((state) => state.viewport)
   const selectionCount = useWhiteboard((state) => state.selection.length)
   const camera = useVisionStatus((state) => state.camera)
+  const pen = useSettings((state) => state.pen)
+  const setPen = useSettings((state) => state.setPen)
 
   const [confirmClear, setConfirmClear] = useState(false)
 
@@ -146,6 +149,31 @@ export function WhiteboardInspector({ onPickImage }: InspectorProps) {
           {meta?.shortcut ? <kbd>{meta.shortcut}</kbd> : null}
         </div>
         <p className={styles.hint}>{t(TOOL_HINTS[tool] ?? 'wb.hintSelect')}</p>
+      </section>
+
+      <section className={styles.inspectorSection}>
+        <h3>{t('settings.navPen')}</h3>
+        <Field
+          label={t('settings.penEnabled')}
+          control={
+            <Toggle
+              label={t('settings.penEnabled')}
+              checked={pen.enabled}
+              onChange={(enabled) => setPen({ enabled })}
+            />
+          }
+        />
+        <Field
+          label={t('settings.penShowCursor')}
+          control={
+            <Toggle
+              label={t('settings.penShowCursor')}
+              checked={pen.showCursor}
+              onChange={(showCursor) => setPen({ showCursor })}
+            />
+          }
+        />
+        <p className={styles.hint}>{t('settings.whiteboardPenHint')}</p>
       </section>
 
       {(isInk || isShape || isNote) ? (

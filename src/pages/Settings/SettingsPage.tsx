@@ -8,14 +8,19 @@ import {
   Hand,
   Info,
   Languages,
+  MousePointer2,
   Palette,
+  PenLine,
+  PenTool,
   ScanLine,
+  Settings2,
   ShieldCheck,
 } from 'lucide-react'
 import { PageHeader, pageStyles } from '@/components/layout/PageHeader'
 import { engineBuild } from '@/app/moduleStatus'
 import { Workspace } from '@/components/layout/Workspace'
 import { Button } from '@/components/ui/Button'
+import { PenCalibrationDialog } from '@/components/pen/PenCalibrationDialog'
 import {
   ColorSwatch,
   Field,
@@ -29,6 +34,8 @@ import { Panel } from '@/components/ui/Panel'
 import { CameraPreview } from '@/components/vision/CameraPreview'
 import { LOCALES, localeMeta, useI18n, type Locale } from '@/localization/i18n'
 import type { MessageKey } from '@/localization/locales/en'
+import { clearPenProfile } from '@/pen/profile'
+import { getVisionEngine } from '@/vision/VisionEngine'
 import {
   CAMERA_GESTURE_ACTIONS,
   conflictingBindings,
@@ -46,6 +53,8 @@ import {
 } from '@/settings/settingsStore'
 import { useVisionStatus } from '@/vision/visionStatus'
 import type { StaticGestureId } from '@/vision/types'
+import { INK_COLORS } from '@/whiteboard/defaults'
+import { useWhiteboard } from '@/whiteboard/store'
 import { formatBytes } from '@/utils/format'
 import styles from './settings.module.css'
 
@@ -67,6 +76,10 @@ const ACCENT_KEY: Record<AccentId, MessageKey> = {
 }
 
 type SectionId =
+  | 'pen'
+  | 'handMouse'
+  | 'whiteboard'
+  | 'privacy'
   | 'appearance'
   | 'camera'
   | 'tracking'
@@ -77,16 +90,27 @@ type SectionId =
   | 'data'
   | 'about'
 
-const SECTIONS: Array<{ id: SectionId; labelKey: MessageKey; icon: typeof Palette }> = [
-  { id: 'appearance', labelKey: 'settings.navAppearance', icon: Palette },
-  { id: 'camera', labelKey: 'settings.navCamera', icon: Camera },
-  { id: 'tracking', labelKey: 'settings.navTracking', icon: Hand },
-  { id: 'recognition', labelKey: 'settings.navRecognition', icon: ScanLine },
-  { id: 'performance', labelKey: 'settings.navPerformance', icon: Gauge },
-  { id: 'language', labelKey: 'settings.navLanguage', icon: Languages },
-  { id: 'accessibility', labelKey: 'settings.navAccessibility', icon: Accessibility },
-  { id: 'data', labelKey: 'settings.navData', icon: Database },
-  { id: 'about', labelKey: 'settings.navAbout', icon: Info },
+interface Section {
+  id: SectionId
+  labelKey: MessageKey
+  icon: typeof Palette
+  group: 'primary' | 'other'
+}
+
+const SECTIONS: Section[] = [
+  { id: 'pen', labelKey: 'settings.navPen', icon: PenLine, group: 'primary' },
+  { id: 'handMouse', labelKey: 'settings.navHandMouse', icon: MousePointer2, group: 'primary' },
+  { id: 'whiteboard', labelKey: 'settings.navWhiteboard', icon: PenTool, group: 'primary' },
+  { id: 'privacy', labelKey: 'settings.navPrivacy', icon: ShieldCheck, group: 'primary' },
+  { id: 'appearance', labelKey: 'settings.navAppearance', icon: Palette, group: 'other' },
+  { id: 'camera', labelKey: 'settings.navCamera', icon: Camera, group: 'other' },
+  { id: 'tracking', labelKey: 'settings.navTracking', icon: Hand, group: 'other' },
+  { id: 'recognition', labelKey: 'settings.navRecognition', icon: ScanLine, group: 'other' },
+  { id: 'performance', labelKey: 'settings.navPerformance', icon: Gauge, group: 'other' },
+  { id: 'language', labelKey: 'settings.navLanguage', icon: Languages, group: 'other' },
+  { id: 'accessibility', labelKey: 'settings.navAccessibility', icon: Accessibility, group: 'other' },
+  { id: 'data', labelKey: 'settings.navData', icon: Database, group: 'other' },
+  { id: 'about', labelKey: 'settings.navAbout', icon: Info, group: 'other' },
 ]
 
 function isSection(value: string | null): value is SectionId {
@@ -96,8 +120,9 @@ function isSection(value: string | null): value is SectionId {
 export function SettingsPage() {
   const { t } = useI18n()
   const [params, setParams] = useSearchParams()
+  const [penDialog, setPenDialog] = useState(false)
   const raw = params.get('section')
-  const section: SectionId = isSection(raw) ? raw : 'appearance'
+  const section: SectionId = isSection(raw) ? raw : 'pen'
 
   return (
     <Workspace>
@@ -109,24 +134,38 @@ export function SettingsPage() {
         />
         <div className={styles.layout}>
           <nav className={styles.nav} aria-label={t('settings.title')}>
-            {SECTIONS.map((item) => {
-              const Icon = item.icon
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={styles.navItem}
-                  data-active={section === item.id}
-                  aria-current={section === item.id ? 'true' : undefined}
-                  onClick={() => setParams({ section: item.id }, { replace: false })}
-                >
-                  <Icon aria-hidden="true" />
-                  {t(item.labelKey)}
-                </button>
-              )
-            })}
+            {(['primary', 'other'] as const).map((group) => (
+              <div key={group} className={styles.navGroup}>
+                {group === 'other' ? (
+                  <div className={styles.navLabel}>
+                    <Settings2 aria-hidden="true" />
+                    {t('settings.navOther')}
+                  </div>
+                ) : null}
+                {SECTIONS.filter((item) => item.group === group).map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={styles.navItem}
+                      data-active={section === item.id}
+                      aria-current={section === item.id ? 'true' : undefined}
+                      onClick={() => setParams({ section: item.id }, { replace: false })}
+                    >
+                      <Icon aria-hidden="true" />
+                      {t(item.labelKey)}
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
           </nav>
           <div className={styles.panels}>
+            {section === 'pen' ? <PenSection onCalibrate={() => setPenDialog(true)} /> : null}
+            {section === 'handMouse' ? <HandMouseSection /> : null}
+            {section === 'whiteboard' ? <WhiteboardSection /> : null}
+            {section === 'privacy' ? <PrivacySection /> : null}
             {section === 'appearance' ? <AppearanceSection /> : null}
             {section === 'camera' ? <CameraSection /> : null}
             {section === 'tracking' ? <TrackingSection /> : null}
@@ -139,7 +178,250 @@ export function SettingsPage() {
           </div>
         </div>
       </div>
+      <PenCalibrationDialog open={penDialog} onClose={() => setPenDialog(false)} />
     </Workspace>
+  )
+}
+
+function PenSection({ onCalibrate }: { onCalibrate: () => void }) {
+  const { t, formatNumber } = useI18n()
+  const pen = useSettings((state) => state.pen)
+  const setPen = useSettings((state) => state.setPen)
+  const calibrated = useVisionStatus((state) => state.penCalibrated)
+  const phase = useVisionStatus((state) => state.penPhase)
+  const confidence = useVisionStatus((state) => state.penConfidence)
+  const penMs = useVisionStatus((state) => state.penMs)
+  const penFps = useVisionStatus((state) => state.penFps)
+
+  const phaseKey: Record<typeof phase, MessageKey> = {
+    off: 'wb.penOff',
+    searching: 'wb.penSearching',
+    tracking: 'wb.penTracking',
+    'low-confidence': 'wb.penLow',
+    lost: 'wb.penLost',
+    reacquiring: 'wb.penSearching',
+  }
+
+  return (
+    <Panel
+      title={t('settings.navPen')}
+      action={
+        <Button size="sm" variant="primary" icon={<PenLine aria-hidden="true" />} onClick={onCalibrate}>
+          {calibrated ? t('settings.penCalibrated') : t('settings.penCalibrate')}
+        </Button>
+      }
+      flush
+    >
+      <div className={styles.rows}>
+        <div className={styles.penStatus} data-phase={phase}>
+          <span className={styles.penStatusDot} aria-hidden="true" />
+          <span>{t(phaseKey[phase])}</span>
+          <span className={styles.penStatusMeta}>
+            {calibrated
+              ? `${formatNumber(Math.round(confidence * 100))}% · ${formatNumber(penFps)}/s · ${formatNumber(penMs)} ms`
+              : t('settings.penNotCalibrated')}
+          </span>
+        </div>
+        <Field
+          label={t('settings.penEnabled')}
+          hint={t('settings.penEnabledHint')}
+          control={
+            <Toggle
+              label={t('settings.penEnabled')}
+              checked={pen.enabled}
+              onChange={(enabled) => setPen({ enabled })}
+            />
+          }
+        />
+        <Field
+          label={t('settings.penSmoothing')}
+          hint={t('settings.penSmoothingHint')}
+          stacked
+          control={
+            <Slider
+              label={t('settings.penSmoothing')}
+              value={pen.smoothing}
+              min={0}
+              max={1}
+              step={0.05}
+              onChange={(smoothing) => setPen({ smoothing })}
+              format={(value) => `${formatNumber(Math.round(value * 100))}%`}
+            />
+          }
+        />
+        <Field
+          label={t('settings.penConfidence')}
+          hint={t('settings.penConfidenceHint')}
+          stacked
+          control={
+            <Slider
+              label={t('settings.penConfidence')}
+              value={pen.minConfidence}
+              min={0.2}
+              max={0.9}
+              step={0.01}
+              onChange={(minConfidence) => setPen({ minConfidence })}
+              format={(value) => `${formatNumber(Math.round(value * 100))}%`}
+            />
+          }
+        />
+        <Field
+          label={t('settings.penShowCursor')}
+          hint={t('settings.penShowCursorHint')}
+          control={
+            <Toggle
+              label={t('settings.penShowCursor')}
+              checked={pen.showCursor}
+              onChange={(showCursor) => setPen({ showCursor })}
+            />
+          }
+        />
+        <div className={styles.rowActions}>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<PenLine aria-hidden="true" />}
+            onClick={onCalibrate}
+          >
+            {t('settings.penCalibrateHint')}
+          </Button>
+          {calibrated ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<ShieldCheck aria-hidden="true" />}
+              onClick={() => {
+                clearPenProfile()
+                getVisionEngine().setPenProfile(null)
+              }}
+            >
+              {t('settings.penRemove')}
+            </Button>
+          ) : null}
+        </div>
+        <p className={styles.note}>{t('settings.whiteboardPenHint')}</p>
+      </div>
+    </Panel>
+  )
+}
+
+function HandMouseSection() {
+  const { t, formatNumber } = useI18n()
+  const handMouse = useSettings((state) => state.handMouse)
+  const setHandMouse = useSettings((state) => state.setHandMouse)
+
+  return (
+    <Panel title={t('settings.navHandMouse')} flush>
+      <div className={styles.rows}>
+        <Field
+          label={t('settings.handMouseEnabled')}
+          hint={t('settings.handMouseEnabledHint')}
+          control={
+            <Toggle
+              label={t('settings.handMouseEnabled')}
+              checked={handMouse.enabled}
+              onChange={(enabled) => setHandMouse({ enabled })}
+            />
+          }
+        />
+        <Field
+          label={t('settings.handMouseReach')}
+          hint={t('settings.handMouseReachHint')}
+          stacked
+          control={
+            <Slider
+              label={t('settings.handMouseReach')}
+              value={handMouse.reach}
+              min={0.5}
+              max={1}
+              step={0.02}
+              onChange={(reach) => setHandMouse({ reach })}
+              format={(value) => `${formatNumber(Math.round(value * 100))}%`}
+            />
+          }
+        />
+        <Field
+          label={t('settings.handMouseDouble')}
+          hint={t('settings.handMouseDoubleHint')}
+          stacked
+          control={
+            <Slider
+              label={t('settings.handMouseDouble')}
+              value={handMouse.doubleClickMs}
+              min={150}
+              max={600}
+              step={10}
+              onChange={(doubleClickMs) => setHandMouse({ doubleClickMs })}
+              format={(value) => `${formatNumber(value)} ms`}
+            />
+          }
+        />
+        <Field
+          label={t('settings.handMousePointer')}
+          hint={t('settings.handMousePointerHint')}
+          control={
+            <Toggle
+              label={t('settings.handMousePointer')}
+              checked={handMouse.showPointer}
+              onChange={(showPointer) => setHandMouse({ showPointer })}
+            />
+          }
+        />
+      </div>
+    </Panel>
+  )
+}
+
+function WhiteboardSection() {
+  const { t } = useI18n()
+  const brush = useWhiteboard((state) => state.brush)
+  const setBrush = useWhiteboard((state) => state.setBrush)
+
+  return (
+    <Panel title={t('settings.whiteboardTitle')} flush>
+      <div className={styles.rows}>
+        <Field
+          label={t('settings.whiteboardInk')}
+          hint={t('settings.whiteboardInkHint')}
+          control={
+            <div className={styles.inlineSwatches}>
+              {INK_COLORS.map((color) => (
+                <ColorSwatch
+                  key={color}
+                  color={color}
+                  label={color}
+                  active={brush.color === color}
+                  onSelect={() => setBrush({ color })}
+                />
+              ))}
+            </div>
+          }
+        />
+      </div>
+    </Panel>
+  )
+}
+
+function PrivacySection() {
+  const { t } = useI18n()
+  return (
+    <Panel title={t('settings.privacyTitle')} flush>
+      <div className={styles.rows}>
+        <p className={styles.note}>{t('settings.privacyLead')}</p>
+        <div className={styles.privacyRow}>
+          <Camera aria-hidden="true" />
+          <span>{t('settings.privacyCamera')}</span>
+        </div>
+        <div className={styles.privacyRow}>
+          <Database aria-hidden="true" />
+          <span>{t('settings.privacyStorage')}</span>
+        </div>
+        <div className={styles.privacyRow}>
+          <ShieldCheck aria-hidden="true" />
+          <span>{t('settings.privacyNoAccount')}</span>
+        </div>
+      </div>
+    </Panel>
   )
 }
 

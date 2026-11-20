@@ -41,7 +41,8 @@ export const NOTE_COLORS = [
 export const PAPER_COLORS = ['#f7f7f4', '#ffffff', '#f2f5f1', '#141819', '#1d2326'] as const
 
 export const defaultBrush: BrushSettings = {
-  color: INK_COLORS[0],
+  // Blue is the primary ink for 6.0: it matches the pen users write with.
+  color: INK_COLORS[1],
   width: 3,
   opacity: 1,
   fill: null,

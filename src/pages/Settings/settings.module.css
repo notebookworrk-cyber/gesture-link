@@ -13,6 +13,29 @@
   padding-top: 2px;
 }
 
+.navGroup {
+  display: grid;
+  gap: 1px;
+}
+
+.navLabel {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 9px;
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+.navLabel svg {
+  width: 12px;
+  height: 12px;
+}
+
 .navItem {
   display: flex;
   align-items: center;
@@ -63,6 +86,69 @@
 
 .rows > * + * {
   border-top: 1px solid var(--stroke-1);
+}
+
+.privacyRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px var(--panel-pad);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.privacyRow svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent);
+}
+
+.penStatus {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px var(--panel-pad);
+  border-bottom: 1px solid var(--stroke-1);
+  font-size: var(--fs-sm);
+}
+
+.penStatusDot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.penStatus[data-phase='tracking'] .penStatusDot {
+  background: var(--success, #3edc9b);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success, #3edc9b) 18%, transparent);
+}
+
+.penStatus[data-phase='low-confidence'] .penStatusDot,
+.penStatus[data-phase='reacquiring'] .penStatusDot {
+  background: var(--warning, #f0ad4e);
+}
+
+.penStatus[data-phase='lost'] .penStatusDot {
+  background: var(--danger, #e25858);
+}
+
+.penStatusMeta {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px var(--panel-pad);
 }
 
 .notes {
