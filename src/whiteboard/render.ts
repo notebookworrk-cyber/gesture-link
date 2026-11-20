@@ -599,8 +599,9 @@ export interface PenCursor {
   erasing: boolean
   /** True when the tip was extrapolated past an occluded barrel end. */
   estimated: boolean
-  /** 0..1, drawn as an arc so the user can see weak locks. */
+  /** Confidence ring radius, and the eraser footprint when erasing. */
   confidence: number
+  eraserSize?: number
 }
 
 /** Thumb pointer shown only while the hand-mouse posture is held. */
@@ -788,6 +789,17 @@ function drawPenCursor(ctx: CanvasRenderingContext2D, options: OverlayOptions): 
   ctx.beginPath()
   ctx.arc(cursor.x, cursor.y, cursor.drawing ? 3 : 2.2, 0, Math.PI * 2)
   ctx.fill()
+  if (cursor.erasing && cursor.eraserSize) {
+    ctx.globalAlpha = 0.28
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(cursor.x, cursor.y, cursor.eraserSize / 2, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.beginPath()
+    ctx.arc(cursor.x, cursor.y, cursor.eraserSize / 2, 0, Math.PI * 2)
+    ctx.stroke()
+  }
   if (cursor.confidence < 0.95) {
     ctx.globalAlpha = 0.55
     ctx.beginPath()

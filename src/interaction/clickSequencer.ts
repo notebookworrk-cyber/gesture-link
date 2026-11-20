@@ -149,7 +149,9 @@ export class ClickSequencer {
       this.middleFired = false
     }
 
-    if (this.pending && now - this.pending.at >= this.options.doubleMs) {
+    // A pending single may only resolve once the finger has actually been seen
+    // released; resolving during a long hold would duplicate the press.
+    if (this.pending && this.indexReleased && now - this.pending.at >= this.options.doubleMs) {
       events.push({ button: 'left', count: 1, at: this.pending.at })
       this.pending = null
       this.cooldownUntil = now + this.options.cooldownMs
@@ -158,6 +160,12 @@ export class ClickSequencer {
     return events
   }
 
+  /**
+   * A completed left press is recorded, not emitted immediately. The single
+   * click is released when the double-click window expires; a second press
+   * inside that window becomes one double click. This prevents a held finger
+   * from producing both an immediate click and a late duplicate.
+   */
   private registerLeft(now: number): ClickEvent[] {
     const events: ClickEvent[] = []
     if (this.pending) {
@@ -167,7 +175,6 @@ export class ClickSequencer {
         events.push({ button: 'left', count: 2, at: now })
         return events
       }
-      // The window had already elapsed but the frame loop had not resolved it.
       events.push({ button: 'left', count: 1, at: this.pending.at })
     }
     this.pending = { at: now }

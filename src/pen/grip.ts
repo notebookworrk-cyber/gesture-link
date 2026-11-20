@@ -41,6 +41,16 @@ export function gripOf(hand: HandReading): Grip | null {
   }
 }
 
+/** True when thumb and index are pinched around a pen barrel. */
+export function isPenGrip(hand: HandReading): boolean {
+  const thumbTip = hand.landmarks[THUMB_TIP]
+  const indexTip = hand.landmarks[INDEX_TIP]
+  if (!thumbTip || !indexTip) return false
+  const span = hand.palmSpan || distance2d(indexTip, hand.landmarks[0] ?? indexTip)
+  if (span < 1e-6) return false
+  return Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y) < span * 0.62
+}
+
 function distance2d(a: Landmark, b: Landmark): number {
   return Math.hypot(a.x - b.x, a.y - b.y)
 }
