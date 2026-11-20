@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { buildColorMask } from '@/pen/color'
 import { findCandidates } from '@/pen/detect'
 import {
   PEN_PROFILE_KEY,
@@ -61,6 +62,44 @@ function penFrames(count = 4): ImageData[] {
     return image
   })
 }
+
+describe('calibration quality and background rejection', () => {
+  it('records a measured quality report and the empty-scene histogram', () => {
+    const calibrator = new PenCalibrator()
+    for (const sample of backgroundFrames()) calibrator.addBackground(sample)
+    for (const sample of penFrames()) calibrator.addPen(sample)
+    const profile = calibrator.build(1)!
+
+    expect(profile.backgroundHistogram).toHaveLength(36)
+    expect(profile.tipEnd).toBe('far')
+    expect(profile.quality).toBeDefined()
+    expect(profile.quality!.score).toBeGreaterThan(0)
+    expect(profile.quality!.score).toBeLessThanOrEqual(1)
+  })
+
+  it('rejects near-hue pixels dominated by the recorded background', () => {
+    const background = Array.from({ length: 36 }, (_, index) => (index === 24 ? 100 : 0))
+    const profile: PenProfile = {
+      version: 1,
+      createdAt: 1,
+      hue: 240,
+      hueTolerance: 20,
+      minSaturation: 0.1,
+      minValue: 0.05,
+      aspect: 8,
+      lengthRatio: 0.5,
+      samples: 4,
+      backgroundHistogram: background,
+    }
+    const data = new Uint8ClampedArray([
+      30, 0, 255, 255, // hue ~247, background-dominated bin
+      0, 0, 255, 255, // hue 240, exact pen hue
+    ])
+    const mask = buildColorMask(data, 2, 1, profile)
+    expect(mask.strength[0]).toBe(0)
+    expect(mask.strength[1]!).toBeGreaterThan(0)
+  })
+})
 
 describe('pen calibration', () => {
   it('learns the pen hue and ignores a blue background', () => {

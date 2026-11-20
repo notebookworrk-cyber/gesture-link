@@ -1,14 +1,11 @@
 import { baseModeForTool, type InteractionMode } from './stateMachine'
+import type { TipStatus } from '@/pen/types'
 import type { ToolId } from '@/whiteboard/types'
+
+export type { TipStatus }
 
 /** Where a coordinate came from. Only `pen` is the physical writing tip. */
 export type PointerSource = 'pen' | 'gesture' | 'pointer' | 'thumb' | 'none'
-
-/**
- * Explicit status of the writing tip. `estimated` is shown to the user but is
- * never treated as accurate enough to put ink on the page.
- */
-export type TipStatus = 'detected' | 'estimated' | 'uncertain' | 'lost'
 
 export type DrawIntent = 'draw' | 'erase' | null
 export type ClickContext = 'canvas' | 'ui' | 'mouse'

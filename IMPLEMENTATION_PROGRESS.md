@@ -61,6 +61,22 @@ Status key:
 | Pen state/confidence in the whiteboard | Done (build) | Status bar chip and settings readout from `visionStatus`. |
 | Real pen accuracy and measured performance | Hardware pending | Needs the user's webcam, pen and lighting; no numbers claimed. |
 
+## GestureLink 6.1 overhaul
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Root-cause report from inspection | IMPLEMENTED | `TRACKING_ROOT_CAUSE_REPORT.md`; seven ranked causes with code references. |
+| Zero unintended drawing | AUTOMATED TESTS PASSED | `DrawingController`, 17 controller tests, 5-minute simulated idle test. |
+| All stroke sources through one gate | IMPLEMENTED | Pen, legacy gesture and real pointer all call `controller.sample()`. |
+| Multi-stage pen detection | IMPLEMENTED | Colour mask, components, bar fit, grip gate, velocity outlier gate. |
+| Guided multi-orientation calibration + quality | IMPLEMENTED | 10 pen samples, background histogram, quality report, writing-end choice. |
+| Writing-tip estimator with four statuses | IMPLEMENTED | `PenReading.tipStatus`, raw tip, calibrated far/near end. |
+| Five-point camera-to-canvas mapping | IMPLEMENTED | `fitAffine`, persisted mapping, debugger capture UI. |
+| Real-data tracking debugger | IMPLEMENTED | `/tracking-debug` with A–P overlays and live statistics. |
+| Drawing and eraser safety | AUTOMATED TESTS PASSED | `whiteboard61.test.ts`, controller tests. |
+| Two-pointer separation | AUTOMATED TESTS PASSED | Pen-grip click suppression, mouse-posture suspension. |
+| Real pen accuracy and performance | NOT STARTED | No webcam/video available; no numbers claimed. |
+
 ## Still open
 
 | Item | Status |

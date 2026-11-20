@@ -4,10 +4,13 @@ import { CameraPreview } from '@/components/vision/CameraPreview'
 import { useI18n } from '@/localization/i18n'
 import { useSettings } from '@/settings/settingsStore'
 import { isPenGrip } from '@/pen/grip'
+import { directMapping, mapPenToStage } from '@/pen/mapping'
+import { usePenMapping } from '@/pen/mappingStore'
 import { getVisionEngine } from '@/vision/VisionEngine'
 import { useVisionStatus } from '@/vision/visionStatus'
 import { ClickSequencer } from '@/interaction/clickSequencer'
 import { DrawingController, type StrokeCommand, type StrokeValidity } from '@/interaction/drawingController'
+import { useInteractionStatus } from '@/interaction/interactionStatus'
 import type { PenReading } from '@/pen/types'
 import {
   activateElement,
@@ -1052,6 +1055,10 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
       else controller.handleClick(count, 'canvas')
     }
 
+    const publishInteraction = () => {
+      useInteractionStatus.getState().set(controller.snapshot())
+    }
+
     const unsubscribeSettings = useSettings.subscribe((next, previous) => {
       if (next.handMouse.doubleClickMs !== previous.handMouse.doubleClickMs) {
         sequencer.setStrokeWindow(next.handMouse.doubleClickMs)
@@ -1120,13 +1127,17 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
         controller.setTrackingLoss(true)
         endPenInk()
         clearPenErase()
+        publishInteraction()
         scheduleOverlay()
         return
       }
       controller.setTrackingLoss(false)
 
-      const tipX = (mirrorRef.current ? 1 - pen.tip.x : pen.tip.x) * width
-      const tipY = pen.tip.y * height
+      const calibratedMapping = usePenMapping.getState().calibrated
+      const mapping = calibratedMapping ?? directMapping(mirrorRef.current)
+      const stageTip = mapPenToStage(pen.tip, mapping, { width, height })
+      const tipX = stageTip.x
+      const tipY = stageTip.y
       const client = clientOf(tipX, tipY)
       const overCanvas = isOverCanvasClient(client.x, client.y)
       const snapshot = controller.snapshot()
@@ -1144,6 +1155,7 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
       const world = toWorld({ x: tipX, y: tipY })
       const command = controller.sample(penValidity(pen, overCanvas, tipX, tipY), world, frame.timestamp)
       applyCameraCommand(command, 'pen', world)
+      publishInteraction()
       scheduleOverlay()
     })
 

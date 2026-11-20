@@ -57,6 +57,9 @@ export function buildColorMask(
   const tolerance = Math.max(6, Math.min(60, profile.hueTolerance))
   const minS = Math.max(0.05, Math.min(0.95, profile.minSaturation))
   const minV = Math.max(0.02, Math.min(0.95, profile.minValue))
+  const background = profile.backgroundHistogram
+  const maxBackground =
+    background && background.length === 36 ? Math.max(...background) : 0
   let count = 0
 
   for (let index = 0, pixel = 0; index < strength.length; index += 1, pixel += 4) {
@@ -86,6 +89,12 @@ export function buildColorMask(
     // Exact hue matches score highest; the window edge scores lowest. The
     // saturation excess adds a little confidence for vivid pixels.
     const hueScore = 1 - distance / tolerance
+    // A hue bin that was dominated by the empty scene is background unless the
+    // pixel is almost exactly the calibrated pen hue.
+    if (background && background.length === 36 && maxBackground > 0) {
+      const bin = Math.min(35, Math.floor(h / 10))
+      if (background[bin]! / maxBackground > 0.7 && hueScore < 0.92) continue
+    }
     const satScore = Math.min(1, s / Math.max(minS + 0.15, 0.2))
     const value = Math.round(255 * (0.75 * hueScore + 0.25 * satScore) * Math.min(1, (v - minV) / 0.2))
     if (value <= 0) continue

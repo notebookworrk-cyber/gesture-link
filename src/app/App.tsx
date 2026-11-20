@@ -3,6 +3,7 @@ import { AppShell } from '@/components/layout/AppShell'
 import { useAppearanceSync } from '@/settings/useAppearanceSync'
 import { useVisionSettingsSync } from '@/vision/useVision'
 import { CalibrationPage } from '@/pages/Calibration/CalibrationPage'
+import { PenDebugPage } from '@/pages/Debug/PenDebugPage'
 import { DictionaryPage } from '@/pages/Dictionary/DictionaryPage'
 import { GalleryPage } from '@/pages/Gallery/GalleryPage'
 import { GestureCameraPage } from '@/pages/GestureCamera/GestureCameraPage'
@@ -29,6 +30,7 @@ export function App() {
           <Route path="/camera" element={<GestureCameraPage />} />
           <Route path="/training" element={<TrainingPage />} />
           <Route path="/calibration" element={<CalibrationPage />} />
+          <Route path="/tracking-debug" element={<PenDebugPage />} />
           <Route path="/gallery" element={<GalleryPage />} />
           <Route path="/dictionary" element={<DictionaryPage />} />
           <Route path="/gestures" element={<GestureLibraryPage />} />

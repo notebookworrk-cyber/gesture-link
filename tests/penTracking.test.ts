@@ -167,6 +167,61 @@ describe('pen detection', () => {
   })
 })
 
+describe('tip status and calibrated writing end', () => {
+  const gripAt = (x: number, y: number) => ({ point: { x, y }, radius: 0.08, span: 0.12 })
+
+  it('reports a clean held barrel as TIP_DETECTED', () => {
+    const tracker = new PenTracker({ reacquireFrames: 1 })
+    const candidate = candidateFor({ cx: 80, cy: 60, length: 80, width: 6 })
+    const reading = tracker.update([candidate], gripAt(0.25, 0.5), 0)
+    expect(reading.tipStatus).toBe('detected')
+    expect(reading.rawTip).not.toBeNull()
+    expect(reading.canDraw).toBe(true)
+  })
+
+  it('reports TIP_ESTIMATED when the barrel runs off frame', () => {
+    const tracker = new PenTracker({ reacquireFrames: 1 })
+    const candidate = candidateFor({ cx: 20, cy: 60, length: 90, width: 6 })
+    const reading = tracker.update([candidate], gripAt(0.9, 0.5), 0)
+    expect(reading.tipStatus).toBe('estimated')
+    expect(reading.canDraw).toBe(false)
+  })
+
+  it('honours the calibrated near writing end', () => {
+    const tracker = new PenTracker({ reacquireFrames: 1 })
+    tracker.setTipEnd('near')
+    const candidate = candidateFor({ cx: 80, cy: 60, length: 80, width: 6 })
+    const reading = tracker.update([candidate], gripAt(0.22, 0.5), 0)
+    expect(reading.tip!.x).toBeLessThan(reading.base!.x)
+
+    const far = new PenTracker({ reacquireFrames: 1 })
+    far.setTipEnd('far')
+    const farReading = far.update([candidate], gripAt(0.22, 0.5), 0)
+    expect(farReading.tip!.x).toBeGreaterThan(farReading.base!.x)
+  })
+
+  it('rejects an unrelated jump using the velocity model', () => {
+    const tracker = new PenTracker({ reacquireFrames: 1, maxJump: 0.25 })
+    const hand = gripAt(0.25, 0.5)
+    let before = tracker.update([candidateFor({ cx: 60, cy: 60, length: 80, width: 6 })], hand, 0)
+    for (const [cx, t] of [[62, 33], [64, 66]] as const) {
+      before = tracker.update([candidateFor({ cx, cy: 60, length: 80, width: 6 })], hand, t)
+    }
+    const jump = candidateFor({ cx: 150, cy: 60, length: 80, width: 6 })
+    const reading = tracker.update([jump], gripAt(0.95, 0.5), 99)
+    expect(reading.canDraw).toBe(false)
+    expect(Math.abs(reading.tip!.x - before.tip!.x)).toBeLessThan(0.02)
+  })
+
+  it('reports TIP_UNCERTAIN without a hand before the first lock', () => {
+    const tracker = new PenTracker({ reacquireFrames: 1 })
+    const candidate = candidateFor({ cx: 80, cy: 60, length: 80, width: 6 })
+    const reading = tracker.update([candidate], null, 0)
+    expect(reading.tipStatus).toBe('uncertain')
+    expect(reading.canDraw).toBe(false)
+  })
+})
+
 describe('pen tracker', () => {
   const grip = (x: number, y: number) => ({ point: { x, y }, radius: 0.08, span: 0.12 })
 

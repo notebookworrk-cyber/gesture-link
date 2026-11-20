@@ -2,7 +2,13 @@ import { OneEuroFilter } from '@/vision/oneEuro'
 import type { FrameCandidate } from './detect'
 import { distance, lineDistance } from './geometry'
 import type { Grip } from './grip'
-import type { PenCandidate, PenPhase, PenPoint, PenReading } from './types'
+import type {
+  PenPhase,
+  PenPoint,
+  PenReading,
+  TipEnd,
+  TipStatus,
+} from './types'
 
 export interface PenTrackerOptions {
   /** Score a candidate must reach to be accepted. */
@@ -29,21 +35,23 @@ const DEFAULTS = {
 }
 
 /**
- * Turns per-frame candidates into a stable pen reading.
+ * Temporal association and tip estimation for the physical pen.
  *
- * The rules that matter for drawing safety:
- * - a candidate must pass the hand-association gate, so a blue desk cannot
- *   become a cursor;
- * - losing the pen never produces a guessed position: the tip goes null;
- * - after a loss, three consecutive accepted frames are required before ink is
- *   allowed again, so a stroke cannot start on one noisy frame.
+ * The safety rules are explicit: a candidate must be compatible with the hand
+ * grip and with the previous motion, a tip is only "detected" when the geometry
+ * supports it, and losing the pen never produces a guessed coordinate.
  */
 export class PenTracker {
   private readonly options: Required<PenTrackerOptions>
   private readonly x: OneEuroFilter
   private readonly y: OneEuroFilter
   private phase: PenPhase = 'searching'
+  private tipEnd: TipEnd = 'far'
   private lastTip: PenPoint | null = null
+  private lastRawTip: PenPoint | null = null
+  private lastCenter: PenPoint | null = null
+  private lastCenterAt = 0
+  private velocity: PenPoint = { x: 0, y: 0 }
   private lastAcceptedAt = 0
   private lastConfidence = 0
   private stableFrames = 0
@@ -63,12 +71,23 @@ export class PenTracker {
     this.y.reset()
     this.phase = 'searching'
     this.lastTip = null
+    this.lastRawTip = null
+    this.lastCenter = null
+    this.lastCenterAt = 0
+    this.velocity = { x: 0, y: 0 }
     this.lastAcceptedAt = 0
     this.lastConfidence = 0
     this.stableFrames = 0
     this.assigned = false
     this.lastAngle = 0
     this.lastLength = 0
+  }
+
+  /** The writing end chosen during calibration, relative to the hand grip. */
+  setTipEnd(end: TipEnd): void {
+    this.tipEnd = end === 'near' ? 'near' : 'far'
+    // Changing the tip end invalidates the current endpoint assignment.
+    this.assigned = false
   }
 
   /** Re-tunes smoothing without dropping the current lock. */
@@ -91,7 +110,6 @@ export class PenTracker {
 
     if (best) {
       if (this.phase === 'lost') {
-        // A fresh lock must not interpolate from a stale position.
         this.x.reset()
         this.y.reset()
       }
@@ -102,67 +120,106 @@ export class PenTracker {
         this.phase === 'reacquiring' ||
         gap > this.options.holdMs
 
-      if (reacquiring && this.stableFrames < this.options.reacquireFrames) {
-        this.phase = 'reacquiring'
-      } else {
-        this.phase = 'tracking'
-      }
+      this.phase =
+        reacquiring && this.stableFrames < this.options.reacquireFrames
+          ? 'reacquiring'
+          : 'tracking'
 
+      if (this.lastCenter && Number.isFinite(gap) && gap > 0) {
+        const blend = 0.6
+        this.velocity = {
+          x: this.velocity.x * (1 - blend) + ((best.center.x - this.lastCenter.x) / gap) * blend,
+          y: this.velocity.y * (1 - blend) + ((best.center.y - this.lastCenter.y) / gap) * blend,
+        }
+      }
+      this.lastCenter = best.center
+      this.lastCenterAt = now
       this.lastAcceptedAt = now
       this.lastConfidence = best.confidence
-      const tip = this.resolveTip(best, grip)
+
+      const rawTip = this.resolveTip(best, grip)
+      const tipStatus = this.tipStatusOf(best, grip)
       const smoothed = {
-        x: this.x.filter(tip.x, now),
-        y: this.y.filter(tip.y, now),
+        x: this.x.filter(rawTip.x, now),
+        y: this.y.filter(rawTip.y, now),
       }
       this.lastTip = smoothed
+      this.lastRawTip = rawTip
       this.lastAngle = best.angle
       this.lastLength = best.length
       this.assigned = true
-      return this.reading(best, smoothed, grip, now, false)
+      return this.reading(best, rawTip, smoothed, tipStatus, grip, now, false)
     }
 
-    // No candidate this frame: hold the last position briefly, then decay
-    // through low-confidence to lost. A lost pen never reports a tip.
+    // No accepted candidate: hold briefly, decay to low confidence, then lose.
     this.stableFrames = 0
     if (this.lastAcceptedAt === 0) {
       this.phase = 'searching'
-      return this.lostReading(now, grip)
+      return this.lostReading(grip)
     }
     if (gap <= this.options.holdMs) {
       this.phase = 'tracking'
-      return this.reading(null, this.lastTip, grip, now, true)
+      return this.reading(null, this.lastRawTip, this.lastTip, 'uncertain', grip, now, true)
     }
     if (gap <= this.options.lossMs) {
       this.phase = 'low-confidence'
-      return this.reading(null, this.lastTip, grip, now, true)
+      return this.reading(null, this.lastRawTip, this.lastTip, 'uncertain', grip, now, true)
     }
 
     this.phase = 'lost'
     this.x.reset()
     this.y.reset()
-    return this.lostReading(now, grip)
+    // A stale motion model must not reject the pen when it returns elsewhere.
+    this.lastCenter = null
+    this.lastCenterAt = 0
+    this.velocity = { x: 0, y: 0 }
+    return this.lostReading(grip)
   }
 
+  /**
+   * Associates a candidate with the tracked pen. Colour/shape confidence alone
+   * is never enough: the candidate must also fit the grip and the recent
+   * motion, otherwise it is rejected as an outlier.
+   */
   private pick(candidates: FrameCandidate[], grip: Grip | null, now: number): FrameCandidate | null {
     let best: FrameCandidate | null = null
     let bestScore = -Infinity
-    const gap = this.lastAcceptedAt > 0 ? now - this.lastAcceptedAt : Number.POSITIVE_INFINITY
+    const gap = this.lastCenterAt > 0 ? now - this.lastCenterAt : Number.POSITIVE_INFINITY
+    const predicted = this.lastCenter && Number.isFinite(gap) && gap >= 0
+      ? {
+          x: this.lastCenter.x + this.velocity.x * gap,
+          y: this.lastCenter.y + this.velocity.y * gap,
+        }
+      : null
+    const speed = Math.hypot(this.velocity.x, this.velocity.y)
 
     for (const candidate of candidates) {
       let score = candidate.confidence
+
       if (grip) {
-        const distanceToShaft = lineDistance(grip.point, candidate.ends[0], candidate.ends[1])
+        // Normalised y is scaled by the frame aspect so the distance is
+        // measured in frame-width units, like the candidate length.
+        const aspect = candidate.pixelAspect
+        const gripPoint = { x: grip.point.x, y: grip.point.y * aspect }
+        const ends: [PenPoint, PenPoint] = [
+          { x: candidate.ends[0]!.x, y: candidate.ends[0]!.y * aspect },
+          { x: candidate.ends[1]!.x, y: candidate.ends[1]!.y * aspect },
+        ]
+        const distanceToShaft = lineDistance(gripPoint, ends[0], ends[1])
         const limit = grip.radius * 1.7
-        // A blue object that is not held cannot pass this gate.
         if (distanceToShaft > limit) continue
         score += 0.2 * (1 - distanceToShaft / limit)
-      } else {
-        // Without a hand the pen is only plausible while it was just tracked.
-        if (gap > this.options.lossMs) score -= 0.2
+      } else if (gap > this.options.lossMs) {
+        score -= 0.2
       }
 
-      if (this.lastTip) {
+      if (predicted) {
+        const error = distance(candidate.center, predicted)
+        const limit = Math.max(this.options.maxJump, this.options.maxJump * 0.5 + speed * gap * 2)
+        // A jump far beyond the motion model is a different object.
+        if (error > limit) continue
+        score += 0.12 * (1 - error / limit)
+      } else if (this.lastTip) {
         const jump = distance(candidate.center, this.lastTip)
         if (jump > this.options.maxJump) score -= 0.25
         else score += 0.12 * (1 - jump / this.options.maxJump)
@@ -179,52 +236,67 @@ export class PenTracker {
   }
 
   /**
-   * Chooses which end of the fitted barrel is the writing tip. With a hand, it
-   * is the end farther from the grip. Without one, the end that continues the
-   * previous assignment is used so the tip does not swap ends mid-stroke.
+   * Chooses the calibrated writing end. Without a hand, the end nearest the
+   * previous tip is kept so the tip cannot swap mid-stroke.
    */
   private resolveTip(candidate: FrameCandidate, grip: Grip | null): PenPoint {
     const [a, b] = candidate.ends
     if (grip) {
-      return distance(a, grip.point) >= distance(b, grip.point) ? a : b
+      const aDistance = distance(a, grip.point)
+      const bDistance = distance(b, grip.point)
+      if (this.tipEnd === 'near') return aDistance <= bDistance ? a : b
+      return aDistance >= bDistance ? a : b
     }
     if (!this.assigned || !this.lastTip) return b
     return distance(a, this.lastTip) <= distance(b, this.lastTip) ? a : b
   }
 
+  private tipStatusOf(candidate: FrameCandidate, grip: Grip | null): TipStatus {
+    if (candidate.touchesEdge) return 'estimated'
+    if (candidate.confidence < this.options.minConfidence + 0.08) return 'uncertain'
+    if (!grip && !this.assigned) return 'uncertain'
+    return 'detected'
+  }
+
   private reading(
     candidate: FrameCandidate | null,
+    rawTip: PenPoint | null,
     tip: PenPoint | null,
+    tipStatus: TipStatus,
     grip: Grip | null,
     now: number,
     stale: boolean,
   ): PenReading {
-    const base = candidate ? (tip ? otherEnd(candidate, tip) : null) : null
+    const base = candidate && tip ? otherEnd(candidate, tip) : null
     return {
       phase: this.phase,
       confidence: this.lastConfidence,
       tip,
+      rawTip,
+      tipStatus,
       base,
       estimated: candidate ? candidate.touchesEdge : false,
       angle: candidate?.angle ?? this.lastAngle,
       length: candidate?.length ?? this.lastLength,
       lostForMs: this.lastAcceptedAt > 0 ? Math.max(0, now - this.lastAcceptedAt) : 0,
       hasHand: grip !== null,
-      canDraw: this.phase === 'tracking' && tip !== null,
+      canDraw: this.phase === 'tracking' && tip !== null && tipStatus === 'detected' && !stale,
       stale,
     }
   }
 
-  private lostReading(now: number, grip: Grip | null): PenReading {
+  private lostReading(grip: Grip | null): PenReading {
     return {
       phase: this.phase,
       confidence: 0,
       tip: null,
+      rawTip: null,
+      tipStatus: 'lost',
       base: null,
       estimated: false,
       angle: 0,
       length: 0,
-      lostForMs: this.lastAcceptedAt > 0 ? Math.max(0, now - this.lastAcceptedAt) : 0,
+      lostForMs: this.lastAcceptedAt > 0 ? Math.max(0, performance.now() - this.lastAcceptedAt) : 0,
       hasHand: grip !== null,
       canDraw: false,
       stale: true,
@@ -232,7 +304,7 @@ export class PenTracker {
   }
 }
 
-function otherEnd(candidate: PenCandidate, tip: PenPoint): PenPoint {
+function otherEnd(candidate: FrameCandidate, tip: PenPoint): PenPoint {
   const [a, b] = candidate.ends
   return distance(a, tip) > distance(b, tip) ? a : b
 }

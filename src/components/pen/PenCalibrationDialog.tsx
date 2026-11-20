@@ -16,7 +16,8 @@ interface PenCalibrationDialogProps {
 
 type Step = 'intro' | 'background' | 'pen' | 'failed' | 'done'
 
-const TARGET_SAMPLES = 6
+const BACKGROUND_TARGET = 6
+const PEN_TARGET = 10
 const SAMPLE_INTERVAL_MS = 150
 
 /**
@@ -102,7 +103,7 @@ export function PenCalibrationDialog({ open, onClose }: PenCalibrationDialogProp
       if (step === 'background') {
         const count = calibrator.addBackground(frame)
         setBackgroundCount(count)
-        if (count >= TARGET_SAMPLES) {
+        if (count >= BACKGROUND_TARGET) {
           setStep('pen')
           lastSampleRef.current = null
         }
@@ -110,7 +111,7 @@ export function PenCalibrationDialog({ open, onClose }: PenCalibrationDialogProp
       }
       const count = calibrator.addPen(frame)
       setPenCount(count)
-      if (count < TARGET_SAMPLES) return
+      if (count < PEN_TARGET) return
       setStep('failed')
       setBusy(true)
       // Let the progress paint before the (synchronous) analysis runs.
@@ -142,6 +143,14 @@ export function PenCalibrationDialog({ open, onClose }: PenCalibrationDialogProp
     engine.setPenProfile(null)
     reset()
     setStep('intro')
+  }
+
+  const chooseTipEnd = (end: 'far' | 'near') => {
+    if (!profile) return
+    const next = { ...profile, tipEnd: end }
+    setProfile(next)
+    savePenProfile(next)
+    engine.setPenProfile(next)
   }
 
   const aspect = captureWidth > 0 && captureHeight > 0 ? `${captureWidth} / ${captureHeight}` : '4 / 3'
@@ -226,9 +235,9 @@ export function PenCalibrationDialog({ open, onClose }: PenCalibrationDialogProp
             <div className={styles.copy}>
               <h3>{t('pen.backgroundTitle')}</h3>
               <p>{t('pen.backgroundHint')}</p>
-              <Progress value={backgroundCount} total={TARGET_SAMPLES} label={t('pen.samples', {
+              <Progress value={backgroundCount} total={BACKGROUND_TARGET} label={t('pen.samples', {
                 count: formatNumber(backgroundCount),
-                total: formatNumber(TARGET_SAMPLES),
+                total: formatNumber(BACKGROUND_TARGET),
               })} />
               <div className={styles.actions}>
                 <Button variant="ghost" onClick={onClose}>
@@ -242,9 +251,9 @@ export function PenCalibrationDialog({ open, onClose }: PenCalibrationDialogProp
             <div className={styles.copy}>
               <h3>{t('pen.penTitle')}</h3>
               <p>{t('pen.penHint')}</p>
-              <Progress value={penCount} total={TARGET_SAMPLES} label={t('pen.samples', {
+              <Progress value={penCount} total={PEN_TARGET} label={t('pen.samples', {
                 count: formatNumber(penCount),
-                total: formatNumber(TARGET_SAMPLES),
+                total: formatNumber(PEN_TARGET),
               })} />
               <div className={styles.actions}>
                 <Button
@@ -328,6 +337,28 @@ export function PenCalibrationDialog({ open, onClose }: PenCalibrationDialogProp
                   <dd>{formatNumber(profile.samples)}</dd>
                 </div>
               </dl>
+              {profile.quality ? (
+                <p className={styles.muted}>
+                  {t('pen.quality')}: {formatNumber(Math.round(profile.quality.score * 100))}%
+                </p>
+              ) : null}
+              <div className={styles.tipChoice} role="group" aria-label={t('pen.tipEnd')}>
+                <span>{t('pen.tipEnd')}</span>
+                <Button
+                  size="sm"
+                  variant={profile.tipEnd !== 'near' ? 'primary' : 'ghost'}
+                  onClick={() => chooseTipEnd('far')}
+                >
+                  {t('pen.tipFar')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant={profile.tipEnd === 'near' ? 'primary' : 'ghost'}
+                  onClick={() => chooseTipEnd('near')}
+                >
+                  {t('pen.tipNear')}
+                </Button>
+              </div>
               <div className={styles.actions}>
                 <Button variant="ghost" onClick={start}>
                   {t('pen.recalibrate')}

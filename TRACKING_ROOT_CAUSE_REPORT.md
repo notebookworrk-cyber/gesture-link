@@ -145,8 +145,8 @@ UI work will be done before the idle invariant is proven by automated tests.
 | --- | --- | --- | --- | --- | --- |
 | 0 — Reproduction and audit | IMPLEMENTED | This report; branch `feat/6.1` | `npm run verify` (356 tests), dev server HTTP 200 | Baseline green; no video evidence available | Webcam reproduction with the physical pen |
 | 1 — Zero unintended drawing | IMPLEMENTED — AUTOMATED TESTS PASSED | `src/interaction/drawingController.ts`; all stroke sources in `CanvasStage.tsx` routed through it; `ClickSequencer` no longer emits a duplicate late single; pen-grip posture suppresses hand clicks | 17 controller tests (`tests/drawingController.test.ts`), existing 15 interaction tests, typecheck, lint | Idle path with valid pen frames creates zero strokes; loss ends strokes; UI/mouse clicks cannot arm ink; 5-minute simulated run passes | No webcam idle run yet; Phase 2 must now repair detection before drawing is trusted |
-| 2 — Detection and tip | NOT STARTED | — | — | — | — |
-| 3 — Mapping and tracking | NOT STARTED | — | — | — | — |
-| 4 — Drawing and eraser | NOT STARTED | — | — | — | — |
-| 5 — Two-pointer integration | NOT STARTED | — | — | — | — |
-| 6 — Performance and verification | NOT STARTED | — | — | — | — |
+| 2 — Detection and tip | IMPLEMENTED — AUTOMATED TESTS PASSED | `src/pen/{color,detect,tracker,profile,mapping}.ts`, `PenCalibrationDialog`, `PenDebugPage` | 30 pen tests, i18n parity, typecheck, lint | Tip status, calibrated writing end, background rejection, velocity outlier gate and real-data debugger all in place | Webcam proof and labelled tip-error measurement |
+| 3 — Mapping and tracking | IMPLEMENTED — AUTOMATED TESTS PASSED | `src/pen/mapping.ts`, `mappingStore.ts`, mapping applied in `CanvasStage` | 6 mapping + 22 tracking tests | Affine five-point fit, mirror-aware direct mode, persisted mapping | Physical five-point capture on target camera |
+| 4 — Drawing and eraser | IMPLEMENTED — AUTOMATED TESTS PASSED | `DrawingController`, eraser preview, store tests | 17 controller + 3 whiteboard tests | Ink only after explicit activation; eraser split and undo verified | Real pen drawing accuracy |
+| 5 — Two-pointer integration | IMPLEMENTED — AUTOMATED TESTS PASSED | Pen-grip click suppression, mouse-posture suspension, DOM activation | Controller tests + existing interaction tests | UI clicks cannot arm ink; mouse posture clears intent | Webcam click comfort and toolbar targeting |
+| 6 — Performance and verification | IN PROGRESS | Debugger instruments fps, inference rate, pen-pass ms and dropped frames | Full suite: 389 tests in 44 files; typecheck/lint clean | No invented numbers; instrumentation ready | Webcam timing, CPU/memory, five-minute soak, acceptance gate |

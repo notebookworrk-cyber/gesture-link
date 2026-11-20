@@ -8,6 +8,22 @@ claimed from a headless test.
 Last updated: GestureLink 5.0 (number sequences, hand and face gestures, one
 event path, version 5.0.0).
 
+## GestureLink 6.1 (`feat/6.1`, in progress)
+
+This branch is a CV/interaction repair, not a feature release. Phase 0 findings
+are in [`TRACKING_ROOT_CAUSE_REPORT.md`](./TRACKING_ROOT_CAUSE_REPORT.md).
+Drawing is now authorized only by `DrawingController`; the physical pen has tip
+statuses, a calibrated writing end, background rejection, velocity-aware
+association and an explicit five-point mapping. `/tracking-debug` exposes live
+runtime data for every stage.
+
+Automated gates pass: typecheck, lint, 389 tests in 44 files, production build.
+**No webcam acceptance claim is made**: real pen accuracy, cursor latency and
+the five-minute hardware soak remain pending. Reports:
+`PEN_TRACKING_REPORT.md`, `PEN_TIP_ACCURACY_REPORT.md`,
+`DRAWING_ENGINE_TEST_REPORT.md`, `ERASER_TEST_REPORT.md`,
+`WHITEBOARD_TEST_REPORT.md`.
+
 ## GestureLink 6.0 (`feat/6.0`, in progress)
 
 The product is now whiteboard-first: `/` is the board, Home and the earlier

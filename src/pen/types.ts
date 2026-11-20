@@ -7,6 +7,12 @@ export type PenPhase =
   | 'lost'
   | 'reacquiring'
 
+/** Certainty of the writing-tip estimate, reported to the UI and debugger. */
+export type TipStatus = 'detected' | 'estimated' | 'uncertain' | 'lost'
+
+/** How the writing end is chosen relative to the hand grip. */
+export type TipEnd = 'far' | 'near'
+
 /**
  * A calibration profile is learned from the user's own pen under the lighting
  * they actually work in. Nothing here is hardcoded to a specific blue: the hue
@@ -29,6 +35,24 @@ export interface PenProfile {
   lengthRatio: number
   /** Samples the profile was built from. */
   samples: number
+  /** Hue histogram of the empty scene, used to reject background pixels. */
+  backgroundHistogram?: number[]
+  /** Which barrel end is the writing tip, relative to the hand grip. */
+  tipEnd?: TipEnd
+  /** Measured calibration quality, 0..1. Not a detection confidence. */
+  quality?: PenQuality
+}
+
+/** Calibration quality report derived from the recorded samples. */
+export interface PenQuality {
+  /** Separation of pen hue from recorded background, 0..1. */
+  contrast: number
+  /** Consistency of the fitted barrel proportions, 0..1. */
+  shape: number
+  /** Orientation coverage across samples, 0..1. */
+  orientations: number
+  /** Combined quality, 0..1. */
+  score: number
 }
 
 export interface PenPoint {
@@ -62,6 +86,10 @@ export interface PenReading {
   confidence: number
   /** Smoothed tip position in normalised image coordinates. */
   tip: PenPoint | null
+  /** Unfiltered tip from this frame, before One Euro smoothing. */
+  rawTip: PenPoint | null
+  /** Certainty of this tip estimate. Never inferred from UI state. */
+  tipStatus: TipStatus
   /** Opposite end of the barrel, normalised. */
   base: PenPoint | null
   /** True when the tip was extrapolated past an occluded end. */

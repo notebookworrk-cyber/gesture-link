@@ -10,6 +10,7 @@ import {
   PenLine,
   Settings,
   Sparkles,
+  ScanLine,
 } from 'lucide-react'
 import type { MessageKey } from '@/localization/locales/en'
 
@@ -73,6 +74,12 @@ export const navigation: NavGroup[] = [
         labelKey: 'nav.calibration',
         titleKey: 'page.calibration.title',
         icon: Crosshair,
+      },
+      {
+        to: '/tracking-debug',
+        labelKey: 'debug.title',
+        titleKey: 'debug.title',
+        icon: ScanLine,
       },
     ],
   },

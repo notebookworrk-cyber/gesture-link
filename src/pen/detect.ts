@@ -8,6 +8,8 @@ export interface FrameCandidate extends PenCandidate {
   bar: FittedBar
   touchesEdge: boolean
   /** Yellow flag from geometry alone, before hand association. */
+  /** Frame height / width, used to measure distances in frame-width units. */
+  pixelAspect: number
   shapeScore: number
 }
 
@@ -85,6 +87,7 @@ export function candidatesFromMask(
       shapeScore: Math.max(0, 1 - aspectError * 0.7 - lengthError * 0.3),
       bar,
       touchesEdge: touchesEdge(bar, width, height),
+      pixelAspect: height / width,
       confidence: Math.max(0, Math.min(1, confidence)),
     })
   }

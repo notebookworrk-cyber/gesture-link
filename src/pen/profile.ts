@@ -1,7 +1,7 @@
 import { buildColorMask } from './color'
 import { labelComponents } from './components'
 import { fitBar } from './geometry'
-import type { PenProfile } from './types'
+import type { PenProfile, PenQuality } from './types'
 
 export const PEN_PROFILE_KEY = 'gesturelink.pen.v1'
 
@@ -192,6 +192,7 @@ export class PenCalibrator {
     const saturations: number[] = []
     const aspects: number[] = []
     const lengths: number[] = []
+    const angles: number[] = []
     for (const sample of this.pen) {
       const mask = buildColorMask(sample.frame.data, sample.frame.width, sample.frame.height, provisional)
       collectSaturation(sample.frame, mask.strength, saturations)
@@ -204,12 +205,14 @@ export class PenCalibrator {
         if (!bar || bar.aspect < 2.4) continue
         aspects.push(bar.aspect)
         lengths.push(bar.length / sample.frame.width)
+        angles.push(bar.angle)
       }
     }
 
     const minSaturation = Math.max(0.12, Math.min(0.6, percentile(saturations, 0.15) || 0.3))
     const aspect = median(aspects) || 5
     const lengthRatio = median(lengths) || 0.42
+    const quality = measureQuality(peak, pen, aspects, angles)
 
     return {
       ...provisional,
@@ -217,7 +220,42 @@ export class PenCalibrator {
       aspect: Math.max(2.6, Math.min(14, aspect)),
       lengthRatio: Math.max(0.12, Math.min(0.9, lengthRatio)),
       samples: this.pen.length,
+      backgroundHistogram: Array.from(background),
+      tipEnd: 'far',
+      quality,
     }
+  }
+}
+
+/** Derived from the recorded samples only; never a fabricated accuracy. */
+function measureQuality(
+  peak: number,
+  pen: Float64Array,
+  aspects: number[],
+  angles: number[],
+): PenQuality {
+  const total = pen.reduce((sum, value) => sum + value, 0)
+  const contrast = total > 0 ? Math.min(1, peak / total) : 0
+  const meanAspect = aspects.length ? aspects.reduce((a, b) => a + b, 0) / aspects.length : 0
+  const aspectVariance = aspects.length
+    ? aspects.reduce((sum, value) => sum + (value - meanAspect) ** 2, 0) / aspects.length
+    : 0
+  const shape = meanAspect > 0
+    ? Math.max(0, 1 - Math.sqrt(aspectVariance) / (meanAspect * 0.5))
+    : 0
+  // Bar orientation is symmetric over PI; double the angle before averaging.
+  const cos = angles.length
+    ? angles.reduce((sum, angle) => sum + Math.cos(angle * 2), 0) / angles.length
+    : 1
+  const sin = angles.length
+    ? angles.reduce((sum, angle) => sum + Math.sin(angle * 2), 0) / angles.length
+    : 0
+  const orientations = angles.length > 1 ? Math.min(1, (1 - Math.hypot(cos, sin)) * 1.5) : 0
+  return {
+    contrast,
+    shape,
+    orientations,
+    score: 0.45 * contrast + 0.3 * shape + 0.25 * orientations,
   }
 }
 

@@ -111,6 +111,7 @@ export class VisionEngine {
   private penContext: CanvasRenderingContext2D | null = null
   private lastPenImage: ImageData | null = null
   private lastPenCandidates: FrameCandidate[] = []
+  private lastPenGrip: Grip | null = null
   private penReading: PenReading | null = null
   private penEnabled = true
   private penSampling = false
@@ -459,8 +460,10 @@ export class VisionEngine {
   /** Applies a calibrated pen profile. `null` disables pen tracking. */
   setPenProfile(profile: PenProfile | null): void {
     this.penProfile = profile
+    this.penTracker.setTipEnd(profile?.tipEnd ?? 'far')
     this.penTracker.reset()
     this.penReading = null
+    this.lastPenGrip = null
     useVisionStatus.getState().setStatus({
       penCalibrated: profile !== null,
       penPhase: profile ? 'searching' : 'off',
@@ -507,6 +510,11 @@ export class VisionEngine {
   /** The latest segmentation frame, used by the calibration screen. */
   get penPixels(): ImageData | null {
     return this.lastPenImage
+  }
+
+  /** Grip used for the latest pen association, for the tracking debugger. */
+  get penGripSnapshot(): Grip | null {
+    return this.lastPenGrip
   }
 
   /** Candidates from the last frame, for the diagnostics overlay. */
@@ -556,6 +564,7 @@ export class VisionEngine {
     this.resetTrackingState()
     this.calibration = loadProfile()
     this.penProfile = loadPenProfile()
+    this.penTracker.setTipEnd(this.penProfile?.tipEnd ?? 'far')
     this.stopLongTasks = this.diagnostics.observeLongTasks()
     useVisionStatus.getState().setStatus({
       camera: 'starting',
@@ -927,7 +936,9 @@ export class VisionEngine {
 
     const candidates = findCandidates(image, profile)
     this.lastPenCandidates = candidates
-    const reading = this.penTracker.update(candidates, this.latestGrip(now), now)
+    const grip = this.latestGrip(now)
+    this.lastPenGrip = grip
+    const reading = this.penTracker.update(candidates, grip, now)
 
     const elapsed = performance.now() - started
     this.penMs = this.penMs > 0 ? this.penMs * 0.8 + elapsed * 0.2 : elapsed
@@ -1307,6 +1318,7 @@ export class VisionEngine {
     this.penTracker.reset()
     this.penReading = null
     this.lastPenCandidates = []
+    this.lastPenGrip = null
     this.penFrames = 0
     this.penMs = 0
     this.adaptiveWidth = PROCESSING_WIDTH[this.config.performance.quality]
