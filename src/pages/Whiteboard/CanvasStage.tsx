@@ -136,6 +136,7 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
   const penIntentRef = useRef<'draw' | 'erase' | null>(null)
   const penActiveRef = useRef(false)
   const penEraseHistoryRef = useRef(false)
+  const penErasePointRef = useRef<Point | null>(null)
   const penModeRef = useRef<InteractionMode>('pen-ready')
   const clickRef = useRef<ClickSequencer | null>(null)
   const hoverRef = useRef<Element | null>(null)
@@ -880,16 +881,21 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
       }
     }
 
-    const stopPenStroke = () => {
+    const endPenInk = () => {
       if (!penActiveRef.current) return
       penActiveRef.current = false
-      penEraseHistoryRef.current = false
       if (
         interactionRef.current &&
         ['stroke', 'shape', 'laser'].includes(interactionRef.current.kind)
       ) {
         endDraw()
       }
+    }
+
+    const stopPenStroke = () => {
+      endPenInk()
+      penEraseHistoryRef.current = false
+      penErasePointRef.current = null
     }
 
     const applyPenClick = (event: ClickEvent) => {
@@ -1020,17 +1026,22 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
       const world = toWorld({ x: tipX, y: tipY })
 
       if (eraseTool || eraseIntent) {
-        stopPenStroke()
+        endPenInk()
         if (!penEraseHistoryRef.current) {
           state.beginHistory('pen-erase')
           penEraseHistoryRef.current = true
         }
-        state.eraseAt(world, state.eraser.mode)
+        const last = penErasePointRef.current
+        if (!last || Math.hypot(world.x - last.x, world.y - last.y) > state.eraser.size / 5) {
+          state.eraseAt(world, state.eraser.mode)
+          penErasePointRef.current = world
+        }
         scheduleOverlay()
         return
       }
 
       penEraseHistoryRef.current = false
+      penErasePointRef.current = null
 
       if (penIntentRef.current === 'draw') {
         const active = interactionRef.current
