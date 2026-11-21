@@ -894,17 +894,9 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
     if (selfTestRef.current) return
     const unsubscribe = engine.subscribeFrames((frame) => {
       const state = useWhiteboard.getState()
-      // The physical pen is the primary pointer. The legacy pinch/fist path
-      // repeats the hand maths on every frame, so it only runs when pen
-      // tracking is disabled in Settings.
-      if (useSettings.getState().pen.enabled) {
-        if (controller.snapshot().activeSource === 'gesture') controller.finish()
-        if (gestureRef.current) {
-          gestureRef.current = null
-          scheduleOverlay()
-        }
-        return
-      }
+      // The physical pen is the primary pointer, so legacy pinch/fist INK is
+      // disabled while it is enabled. The hand cursor overlay is NOT ink: it
+      // must keep running so the tracked hand stays visible on the canvas.
       const legacyInk = state.gesture.enabled && !useSettings.getState().pen.enabled
       if (!state.gesture.enabled) {
         if (controller.snapshot().activeSource === 'gesture') controller.finish()
