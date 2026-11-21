@@ -18,6 +18,7 @@ reverting the whole release, and with less per-frame complexity rather than more
 
 | Symptom | Cause found by inspection | Fix |
 | --- | --- | --- |
+| No pen frames ever reached the whiteboard | The camera was only leased by `CameraPreview`, the calibration dialog and `/tracking-debug`. With *Air drawing* off (default), the whiteboard mounted none of them, so closing Settings stopped the stream and writing was impossible. | `CanvasStage` now holds a camera lease and calls `start()` whenever pen tracking is enabled. |
 | A click can never arm writing | `DrawingController.handleClick` rejected every canvas click while `mousePosture` was true. Mouse posture is *exactly* the posture that produces a click, so ink could never be switched on. | `handleClick` now accepts canvas clicks in mouse posture. Posture still suspends *sampling*, which is a separate decision. |
 | Writing stops permanently after one dropped frame | `setTrackingLoss(true)` and `sample()` cleared `intent`. A single uncertain pen frame switched writing off for the rest of the session. | Intent survives tracking loss. The active stroke ends, and reacquisition always begins a **new** stroke. |
 | Every click felt delayed | `ClickSequencer` held the confirmed single click back until the double-click window expired. | Single click is emitted immediately after the press is confirmed; a second press inside the window is one `count: 2` event, and the controller *replaces* the intent with eraser instead of toggling twice. |

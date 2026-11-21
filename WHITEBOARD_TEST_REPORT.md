@@ -42,6 +42,8 @@ capture and reset are available there.
 
 ## Pass conditions in order
 
+0. Whiteboard holds a camera lease when the pen is enabled, so pen frames are
+   delivered even with *Air drawing* off (was the reason nothing tracked).
 1. Canvas works without camera — **PASSED** (synthetic + browser self-test).
 2. Camera works without drawing — **NOT VERIFIED**.
 3. Full physical interaction without lag — **NOT CLAIMED**.

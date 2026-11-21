@@ -187,6 +187,7 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
   const tracking = useVisionStatus((state) => state.tracking)
   const hands = useVisionStatus((state) => state.hands)
   const mirror = useSettings((state) => state.camera.mirror)
+  const penEnabled = useSettings((state) => state.pen.enabled)
   const mirrorRef = useRef(mirror)
 
   labelsRef.current = { locked: t('wb.locked') }
@@ -1035,6 +1036,18 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
       if (laserRafRef.current) cancelAnimationFrame(laserRafRef.current)
     }
   }, [])
+
+  // The whiteboard itself is a camera consumer when the physical pen is on.
+  // Without this lease the camera only stayed alive while Settings, the
+  // calibration dialog or the camera dock were mounted; closing them stopped
+  // the stream, so no pen frames reached the canvas and writing was impossible.
+  useEffect(() => {
+    if (!penEnabled || selfTestRef.current) return
+    const engine = getVisionEngine()
+    const release = engine.acquire()
+    void engine.start()
+    return release
+  }, [penEnabled])
 
   // -------------------------------------------------------- pen and hand mouse
   useEffect(() => {
