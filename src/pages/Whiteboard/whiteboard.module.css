@@ -332,6 +332,41 @@
   background: var(--accent);
 }
 
+.penDiagnostic {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  max-width: 60%;
+  padding: 5px 9px;
+  border: 1px solid var(--stroke-2);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface-1) 90%, transparent);
+  box-shadow: var(--shadow-1);
+  color: var(--text-3);
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  line-height: 1.4;
+  pointer-events: auto;
+}
+
+.penDiagnostic b {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.penDiagnostic[data-tone='ok'] {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--stroke-2));
+}
+
+.penDiagnosticError {
+  flex-basis: 100%;
+  color: var(--warning, #f0ad4e);
+  overflow-wrap: anywhere;
+}
+
 .gestureHud {
   position: absolute;
   top: 10px;

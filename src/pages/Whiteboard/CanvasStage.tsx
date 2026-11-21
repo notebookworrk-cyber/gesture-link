@@ -186,6 +186,11 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
   const camera = useVisionStatus((state) => state.camera)
   const tracking = useVisionStatus((state) => state.tracking)
   const hands = useVisionStatus((state) => state.hands)
+  const fps = useVisionStatus((state) => state.fps)
+  const penPhase = useVisionStatus((state) => state.penPhase)
+  const penCalibrated = useVisionStatus((state) => state.penCalibrated)
+  const cameraError = useVisionStatus((state) => state.error)
+  const blockReason = useInteractionStatus((state) => state.snapshot.lastReasons[0] ?? null)
   const mirror = useSettings((state) => state.camera.mirror)
   const penEnabled = useSettings((state) => state.pen.enabled)
   const mirrorRef = useRef(mirror)
@@ -1525,6 +1530,21 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
       <canvas ref={overlayRef} className={styles.canvas} aria-hidden="true" />
       {/* Viewport pointer for the hand mouse; positioned from the frame loop. */}
       <div ref={handPointerElRef} className={styles.handPointer} aria-hidden="true" />
+
+      {penEnabled ? (
+        <div className={styles.penDiagnostic} role="status" aria-live="polite" data-tone={camera === 'live' ? 'ok' : 'warn'}>
+          <span>camera: <b>{camera}</b></span>
+          <span>fps: <b>{Math.round(fps)}</b></span>
+          <span>profile: <b>{penCalibrated ? 'yes' : 'no'}</b></span>
+          <span>pen: <b>{penPhase}</b></span>
+          <span>block: <b>{blockReason ?? 'none'}</b></span>
+          {cameraError ? (
+            <span className={styles.penDiagnosticError}>
+              {cameraError.code}: {cameraError.detail}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {gestureActive ? (
         <div className={styles.gestureHud} data-tone={cameraLive ? 'ok' : 'warn'} role="status">
