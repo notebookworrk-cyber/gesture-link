@@ -1112,7 +1112,11 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
         ? pickGestureHand(frame.hands, settings.tracking.dominantHand)
         : null
       const penHeld = Boolean(hand && settings.pen.enabled && isPenGrip(hand))
-      const canArm = Boolean(hand && settings.handMouse.enabled && !penHeld)
+      // Click arming must NOT depend on handMouse.enabled (off by default).
+      // That option only shows the thumb pointer / UI control; the click itself
+      // is the primary way to toggle ink and must work for any visible hand
+      // that is not holding the pen.
+      const canArm = Boolean(hand && !penHeld)
 
       if (hand) {
         const events = sequencer.step(
@@ -1136,7 +1140,7 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
             }
             applyPenClick(event.button, event.count)
           }
-          if (settings.handMouse.showPointer && sequencer.armed) {
+          if (settings.handMouse.enabled && settings.handMouse.showPointer && sequencer.armed) {
             const element = handPointerElRef.current
             if (element) {
               element.style.transform = `translate3d(${thumb.x}px, ${thumb.y}px, 0)`
