@@ -116,6 +116,7 @@ export class VisionEngine {
   private penEnabled = true
   private penSampling = false
   private penMs = 0
+  private penNextAt = 0
   private penFrames = 0
   private readonly faces = new FaceTracker()
   private readonly pose = new PoseTracker()
@@ -916,6 +917,13 @@ export class VisionEngine {
       this.penReading = null
       return null
     }
+    // A hidden tab does not need a cursor.
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return this.penReading
+    }
+    // Adaptive cadence: cheap passes run at camera rate, expensive ones run
+    // less often so drawing and hand inference keep the main thread.
+    if (now < this.penNextAt) return this.penReading
     const canvas = this.ensurePenCanvas(video)
     const context = this.penContext
     if (!canvas || !context) return this.penReading
@@ -943,6 +951,9 @@ export class VisionEngine {
     const elapsed = performance.now() - started
     this.penMs = this.penMs > 0 ? this.penMs * 0.8 + elapsed * 0.2 : elapsed
     this.penFrames += 1
+    // 7 ms is roughly a quarter of a 30 fps budget. Above that the pass is
+    // throttled instead of competing with hand inference and painting.
+    this.penNextAt = elapsed > 7 ? now + Math.min(70, elapsed * 1.2) : 0
     return reading
   }
 

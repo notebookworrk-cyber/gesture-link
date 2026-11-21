@@ -1090,6 +1090,19 @@ export const en = {
   'debug.dropped': 'Dropped frames',
   'debug.capture': 'Capture this point',
   'debug.captureHint': 'Place the pen tip on each target and capture five points.',
+  'debug.rejections': 'Last rejection reasons',
+  'debug.reason.no-explicit-intent': 'Drawing not enabled',
+  'debug.reason.presentation': 'Presentation mode',
+  'debug.reason.mouse-posture': 'Mouse posture active',
+  'debug.reason.ui-conflict': 'UI interaction active',
+  'debug.reason.outside-canvas': 'Tip outside canvas',
+  'debug.reason.no-canvas-mapping': 'Invalid canvas mapping',
+  'debug.reason.tracking-lost': 'Tracking lost',
+  'debug.reason.source-not-tracked': 'Pen not detected',
+  'debug.reason.tip-uncertain': 'Tip uncertain',
+  'debug.reason.low-confidence': 'Low confidence',
+  'debug.reason.wrong-mode': 'Wrong interaction mode',
+  'debug.reason.no-source': 'No pointer source',
 } as const
 
 export type MessageKey = keyof typeof en

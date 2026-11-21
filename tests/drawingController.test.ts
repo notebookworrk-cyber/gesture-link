@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DrawingController,
+  type StrokeCommand,
   type StrokeValidity,
   type TipStatus,
 } from '@/interaction/drawingController'
@@ -120,19 +121,19 @@ describe('drawing controller — explicit drawing', () => {
     sequencer.step({ indexDown: false, middleDown: false }, 100)
     const events: unknown[] = []
     for (let t = 120; t < 2000; t += 33) {
-      events.push(...sequencer.step({ indexDown: true, middleDown: false }, t))
+      const step = sequencer.step({ indexDown: true, middleDown: false }, t)
+      for (const event of step) controller.handleClick(event.count, 'canvas')
+      events.push(...step)
     }
-    // The press is latched once; no duplicate while the finger stays down.
-    expect(events).toHaveLength(0)
-    for (const event of sequencer.step({ indexDown: false, middleDown: false }, 2100)) {
-      controller.handleClick(event.count, 'canvas')
-    }
+    // The press is latched once; the click fires immediately and never repeats
+    // while the finger stays down.
+    expect(events).toHaveLength(1)
     expect(controller.snapshot().intent).toBe('draw')
   })
 })
 
 describe('drawing controller — tracking failure', () => {
-  it('ends a stroke on loss and never reconnects after reacquisition', () => {
+  it('ends the stroke on loss, keeps the intent, and restarts a new stroke', () => {
     const controller = new DrawingController()
     armDrawing(controller)
     expect(controller.sample(penValid, { x: 0.1, y: 0.1 }, 0).type).toBe('begin')
@@ -140,11 +141,14 @@ describe('drawing controller — tracking failure', () => {
 
     const lost = patch({ trackingLost: true, trackingValid: false, tipStatus: 'lost', confidence: 0 })
     expect(controller.sample(lost, { x: 0.9, y: 0.9 }, 32)).toMatchObject({ type: 'end', reason: 'loss' })
-    expect(controller.snapshot().intent).toBeNull()
+    // Explicit intent survives a tracking gap; switching writing off on a
+    // single dropped frame made the whiteboard unusable.
+    expect(controller.snapshot().intent).toBe('draw')
     expect(controller.snapshot().mode).toBe('tracking-lost')
 
-    expect(controller.sample(penValid, { x: 0.8, y: 0.8 }, 500).type).toBe('none')
-    expect(controller.snapshot().strokeStarts).toBe(1)
+    const resumed = controller.sample(penValid, { x: 0.8, y: 0.8 }, 500)
+    expect(resumed).toMatchObject({ type: 'begin', intent: 'draw' })
+    expect(controller.snapshot().strokeStarts).toBe(2)
   })
 
   it.each<TipStatus>(['estimated', 'uncertain', 'lost'])(
@@ -205,6 +209,19 @@ describe('drawing controller — two-pointer separation', () => {
     expect(controller.snapshot().strokeStarts).toBe(1)
   })
 
+  it('accepts the canvas click that arrives while the mouse posture is armed', () => {
+    // Regression: the posture that produces a click used to reject the click,
+    // so drawing could never be activated from the hand mouse.
+    const controller = new DrawingController()
+    controller.setMousePosture(true)
+    controller.handleClick(1, 'canvas')
+    expect(controller.snapshot().intent).toBe('draw')
+    // Ink stays suspended until the posture is released.
+    expect(controller.sample(patch({ mousePosture: true }), { x: 0.5, y: 0.5 }, 0).type).toBe('none')
+    controller.setMousePosture(false)
+    expect(controller.sample(penValid, { x: 0.5, y: 0.5 }, 200).type).toBe('begin')
+  })
+
   it('allows a real mouse press without inventing pen tracking', () => {
     const controller = new DrawingController()
     controller.setPointerIntent('draw')
@@ -237,9 +254,10 @@ describe('drawing controller — long run', () => {
     expect(controller.snapshot().lastReasons).toContain('no-explicit-intent')
   })
 
-  it('keeps one stroke per explicit activation across repeated occlusions', () => {
+  it('restarts a fresh stroke after every occlusion instead of joining one', () => {
     const controller = new DrawingController()
     let starts = 0
+    const commands: StrokeCommand[] = []
     for (let session = 0; session < 20; session += 1) {
       armDrawing(controller)
       for (let frame = 0; frame < 120; frame += 1) {
@@ -249,10 +267,18 @@ describe('drawing controller — long run', () => {
           { x: frame / 120, y: session / 20 },
           session * 2000 + frame * 16,
         )
+        commands.push(command)
         if (command.type === 'begin') starts += 1
       }
+      // Stop this session the way a user would: one more confirmed click.
+      controller.handleClick(1, 'canvas')
     }
-    expect(starts).toBe(20)
-    expect(controller.snapshot().strokeStarts).toBe(20)
+    // One activation plus one new stroke after each occlusion.
+    expect(starts).toBe(40)
+    expect(controller.snapshot().strokeStarts).toBe(40)
+    // Every loss must be followed by an end, never a continue across the gap.
+    const lossIndex = commands.findIndex((command) => command.type === 'end' && command.reason === 'loss')
+    expect(lossIndex).toBeGreaterThan(-1)
+    expect(commands[lossIndex + 1]?.type).toBe('begin')
   })
 })

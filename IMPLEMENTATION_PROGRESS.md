@@ -77,6 +77,27 @@ Status key:
 | Two-pointer separation | AUTOMATED TESTS PASSED | Pen-grip click suppression, mouse-posture suspension. |
 | Real pen accuracy and performance | NOT STARTED | No webcam/video available; no numbers claimed. |
 
+## GestureLink 6.1.1 recovery
+
+Status key: **IMPLEMENTED**, **AUTOMATED TESTS PASSED**, **SYNTHETIC TEST PASSED**,
+**CAMERA TEST PASSED**, **PEN TEST PASSED**, **HARDWARE VERIFIED** are kept
+strictly separate. Only the first three are true below.
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Canvas works without a camera | AUTOMATED TESTS PASSED + SYNTHETIC TEST PASSED | `tests/syntheticDrawing.test.ts` (5 tests) and browser `?selftest=1` (`strokes 2, points 106`, screenshot confirmed) |
+| Rejection reason recorded and displayed | IMPLEMENTED + AUTOMATED TESTS PASSED | `DrawingController.lastReasons` → `useInteractionStatus` → `/tracking-debug`; 6 new keys in all six locales |
+| Single click never delayed; double click not two toggles | AUTOMATED TESTS PASSED | `ClickSequencer` emits on confirmation; double is one `count: 2` upgrade; `tests/interaction.test.ts` |
+| Held finger does not repeat | AUTOMATED TESTS PASSED | Finger release latch and cooldown; controller tests |
+| Thumb pointer / index left / middle right | IMPLEMENTED | Two-pointer separation: pen-grip flexes cannot arm clicks |
+| Mouse posture suspends ink | AUTOMATED TESTS PASSED | Posture no longer rejects the arming click; sampling still suspended |
+| Intent survives tracking loss; new stroke after reacquisition | AUTOMATED TESTS PASSED | `tests/drawingController.test.ts` |
+| No per-frame React state or duplicate inference | IMPLEMENTED | Cached stage rect, throttled status, legacy gesture early-return, adaptive pen pass |
+| Real pipeline profiled with actual numbers | IMPLEMENTED | `tests/penPerformance.test.ts` (`PERF=1`), `PERFORMANCE_BASELINE.md` |
+| Camera works without drawing | NOT VERIFIED | No webcam available |
+| Full physical interaction without lag | NOT CLAIMED | Conditions 1 and 2 are not both proven; no hardware measurement |
+| Existing features preserved | AUTOMATED TESTS PASSED | Full suite 396 passed / 2 skipped in 46 files; build clean |
+
 ## Still open
 
 | Item | Status |

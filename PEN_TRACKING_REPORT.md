@@ -54,3 +54,32 @@ PenReading → central DrawingController → canvas`
 
 Run the debugger with the physical pen, confirm each overlay stage visually,
 capture a small labelled set and only then set acceptance thresholds.
+
+## 6.1.1 recovery changes
+
+Status: **IMPLEMENTED — AUTOMATED TESTS PASSED**. Real pen test: **NOT DONE**.
+
+- `PenReading.tipStatus` from `src/pen/tracker.ts` is now the single source of
+  truth for tip certainty. `CanvasStage` no longer re-derives a stricter status
+  from phases/staleness, which could silently block valid writing.
+- `HAND_GRACE_MS = 900`: a tracked pen remains `detected` through short gaps in
+  MediaPipe hand landmarks (hand inference is slower than the pen pass), then
+  honestly becomes `uncertain`. The threshold was relaxed by 0.02 confidence,
+  not blindly lowered.
+- Explicit drawing intent survives tracking loss; a reacquired pen starts a new
+  stroke rather than joining the old one.
+- The pen pass skips hidden tabs and throttles itself when a pass costs more
+  than 7 ms, so a smooth cursor no longer implies a high detection rate.
+- `/tracking-debug` shows the exact authorization rejection code and its
+  translated explanation in all six locales.
+
+## 6.1.1 verification actually performed
+
+- `npm run verify`: 396 tests passed / 2 skipped in 46 files; typecheck, lint
+  and production build clean.
+- `npx vitest run tests/penTracking.test.ts tests/penCalibration.test.ts` passed
+  as part of the full suite.
+- `?selftest=1` in Chromium proved the canvas drawing path with generated
+  coordinates and **no camera** (2 strokes, 106 points).
+- Real camera FPS, real dropped frames, real pen accuracy and target-laptop
+  latency: **NOT MEASURED**. No accuracy or hardware figure is claimed.

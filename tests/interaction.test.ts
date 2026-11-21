@@ -10,7 +10,7 @@ const middle: ClickInput = { indexDown: false, middleDown: true }
 const fist: ClickInput = { indexDown: true, middleDown: true }
 
 describe('click sequencer', () => {
-  it('emits one left click after the double-click window', () => {
+  it('emits a single click immediately on a confirmed press', () => {
     const sequencer = new ClickSequencer()
     const events = []
     events.push(...sequencer.step(posture, 0))
@@ -18,14 +18,13 @@ describe('click sequencer', () => {
     expect(sequencer.armed).toBe(true)
     events.push(...sequencer.step(index, 120))
     events.push(...sequencer.step(index, 180))
-    expect(events).toHaveLength(0)
-    events.push(...sequencer.step(posture, 300))
-    expect(events).toHaveLength(0)
-    events.push(...sequencer.step(posture, 460))
+    // No double-click wait: the confirmed press is the click.
     expect(events).toEqual([{ button: 'left', count: 1, at: 180 }])
+    events.push(...sequencer.step(posture, 700))
+    expect(events).toHaveLength(1)
   })
 
-  it('turns a second click inside the window into a double click', () => {
+  it('reports a second press inside the window as one double click', () => {
     const sequencer = new ClickSequencer()
     const events = []
     sequencer.step(posture, 0)
@@ -35,10 +34,13 @@ describe('click sequencer', () => {
     sequencer.step(posture, 220)
     sequencer.step(index, 260)
     events.push(...sequencer.step(index, 330))
-    expect(events).toEqual([{ button: 'left', count: 2, at: 330 }])
-    // The pending single must not be emitted later.
+    expect(events).toEqual([
+      { button: 'left', count: 1, at: 180 },
+      { button: 'left', count: 2, at: 330 },
+    ])
+    // Nothing may be emitted later for the upgraded click.
     events.push(...sequencer.step(posture, 900))
-    expect(events).toHaveLength(1)
+    expect(events).toHaveLength(2)
   })
 
   it('never repeats while a finger is held down', () => {
@@ -49,7 +51,6 @@ describe('click sequencer', () => {
     for (let t = 120; t < 2000; t += 33) {
       events.push(...sequencer.step(index, t))
     }
-    events.push(...sequencer.step(posture, 2100))
     expect(events).toEqual([{ button: 'left', count: 1, at: 186 }])
   })
 
@@ -75,18 +76,33 @@ describe('click sequencer', () => {
     expect(events).toEqual([{ button: 'right', count: 1, at: 190 }])
   })
 
-  it('applies a cooldown after a click', () => {
+  it('applies a cooldown after a double click', () => {
     const sequencer = new ClickSequencer()
     const events = []
     sequencer.step(posture, 0)
     sequencer.step(posture, 100)
     sequencer.step(index, 120)
     sequencer.step(index, 180)
-    sequencer.step(posture, 460)
-    // 460 emitted the single and started the cooldown.
-    sequencer.step(index, 500)
-    events.push(...sequencer.step(index, 580))
+    sequencer.step(posture, 220)
+    sequencer.step(index, 260)
+    events.push(...sequencer.step(index, 330))
+    // 330 was the double click and started the cooldown.
+    sequencer.step(posture, 360)
+    sequencer.step(index, 380)
+    events.push(...sequencer.step(index, 450))
+    expect(events).toEqual([{ button: 'left', count: 2, at: 330 }])
+  })
+
+  it('cannot produce a click while arming is denied (pen held)', () => {
+    const sequencer = new ClickSequencer()
+    sequencer.step(posture, 0)
+    sequencer.step(posture, 100)
+    const events = []
+    for (let t = 120; t < 800; t += 33) {
+      events.push(...sequencer.step(index, t, false))
+    }
     expect(events).toHaveLength(0)
+    expect(sequencer.armed).toBe(false)
   })
 })
 

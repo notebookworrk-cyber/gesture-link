@@ -139,6 +139,34 @@
   font-size: var(--fs-xs);
 }
 
+.reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+
+.reason {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  border: 1px solid var(--border, #343a46);
+  border-radius: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+
+.reason code {
+  color: var(--accent, #45d7ff);
+  font-size: 10px;
+}
+
+.reasonNone {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
 @media (max-width: 900px) {
   .layout {
     grid-template-columns: 1fr;

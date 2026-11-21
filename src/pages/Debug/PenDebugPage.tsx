@@ -5,6 +5,8 @@ import { Workspace } from '@/components/layout/Workspace'
 import { Button } from '@/components/ui/Button'
 import { useI18n } from '@/localization/i18n'
 import { useInteractionStatus } from '@/interaction/interactionStatus'
+import type { BlockReason } from '@/interaction/drawingController'
+import type { MessageKey } from '@/localization/locales/en'
 import { useSettings } from '@/settings/settingsStore'
 import {
   directMapping,
@@ -32,6 +34,25 @@ const TARGETS = [
 function formatPoint(point: { x: number; y: number } | null | undefined): string {
   if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return '—'
   return `${point.x.toFixed(3)}, ${point.y.toFixed(3)}`
+}
+
+/**
+ * Every internal authorization reason has a stable, translated explanation.
+ * The raw reason code is shown next to it so a rejected write is never silent.
+ */
+const REASON_KEYS: Record<BlockReason, MessageKey> = {
+  'no-explicit-intent': 'debug.reason.no-explicit-intent',
+  presentation: 'debug.reason.presentation',
+  'mouse-posture': 'debug.reason.mouse-posture',
+  'ui-conflict': 'debug.reason.ui-conflict',
+  'outside-canvas': 'debug.reason.outside-canvas',
+  'no-canvas-mapping': 'debug.reason.no-canvas-mapping',
+  'tracking-lost': 'debug.reason.tracking-lost',
+  'source-not-tracked': 'debug.reason.source-not-tracked',
+  'tip-uncertain': 'debug.reason.tip-uncertain',
+  'low-confidence': 'debug.reason.low-confidence',
+  'wrong-mode': 'debug.reason.wrong-mode',
+  'no-source': 'debug.reason.no-source',
 }
 
 /** A labelled marker drawn from runtime data only. */
@@ -277,6 +298,20 @@ export function PenDebugPage() {
               <Row label={t('debug.drawing')} value={`${interaction.mode} · ${interaction.intent ?? 'none'}`} />
               <Row label={t('debug.pointer')} value={interaction.activeSource} />
             </dl>
+
+            <h2>{t('debug.rejections')}</h2>
+            {interaction.lastReasons.length === 0 ? (
+              <p className={styles.reasonNone}>—</p>
+            ) : (
+              <div className={styles.reasons} role="status">
+                {interaction.lastReasons.map((reason) => (
+                  <span key={reason} className={styles.reason}>
+                    <code>{reason}</code>
+                    {t(REASON_KEYS[reason])}
+                  </span>
+                ))}
+              </div>
+            )}
 
             <h2>{t('debug.captureFive')}</h2>
             <p className={styles.note}>{t('debug.captureHint')}</p>

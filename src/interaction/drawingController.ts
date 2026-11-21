@@ -115,16 +115,29 @@ export class DrawingController {
   }
 
   /**
-   * A confirmed click. Only a click explicitly targeted at the canvas
-   * interaction context may arm or disarm ink. Toolbar and mouse-posture
-   * clicks are returned untouched.
+   * A confirmed click. Only a click targeted at the canvas interaction context
+   * may arm or disarm ink; toolbar clicks are returned untouched.
+   *
+   * Mouse posture is exactly the posture used to produce a click, so it must
+   * NOT reject the click. Posture only suspends ink sampling, which is a
+   * separate decision.
    */
   handleClick(count: 1 | 2, context: ClickContext): InteractionMode {
-    if (context !== 'canvas' || this.mousePosture) return this.mode
+    if (context !== 'canvas') {
+      // Record it instead of silently ignoring: the debugger shows why a click
+      // did not change the drawing state.
+      this.lastReasons = ['ui-conflict']
+      return this.mode
+    }
     if (count === 2) {
-      this.intent = this.intent === 'erase' ? null : 'erase'
+      // Replace, never toggle twice: the first press already armed drawing.
+      this.intent = 'erase'
+    } else if (this.intent === 'draw') {
+      this.intent = null
+    } else if (this.intent === 'erase') {
+      this.intent = null
     } else {
-      this.intent = this.intent === 'draw' ? null : 'draw'
+      this.intent = 'draw'
     }
     this.mode = modeForIntent(this.intent, this.mode)
     if (this.intent === null && this.active) this.end('finish')
@@ -134,7 +147,10 @@ export class DrawingController {
 
   /** Right click is an explicit return to pen mode, never a stroke. */
   handleRightClick(context: ClickContext): void {
-    if (context !== 'canvas' || this.mousePosture) return
+    if (context !== 'canvas') {
+      this.lastReasons = ['ui-conflict']
+      return
+    }
     this.intent = null
     this.mode = modeForIntent(null, this.mode)
     if (this.active) this.end('finish')
@@ -154,16 +170,17 @@ export class DrawingController {
   }
 
   /**
-   * Loss of the camera source ends an active stroke and removes the intent, so
-   * reacquisition can never continue or rejoin it.
+   * A tracking gap ends the current stroke but keeps the user's explicit
+   * intent. Losing the pen for one frame must not silently switch writing off:
+   * that made the whiteboard unusable in practice. When the pen returns the
+   * stroke restarts as a NEW stroke (never joined to the old one).
    */
   setTrackingLoss(lost: boolean): void {
     if (!lost) {
-      if (this.mode === 'tracking-lost') this.mode = 'pen-ready'
+      if (this.mode === 'tracking-lost') this.mode = modeForIntent(this.intent, 'pen-ready')
       return
     }
     if (this.active) this.end('loss')
-    this.intent = null
     this.mode = 'tracking-lost'
   }
 
@@ -189,6 +206,11 @@ export class DrawingController {
    */
   sample(validity: StrokeValidity, point: StrokePoint, at: number): StrokeCommand {
     if (validity.mousePosture && !this.mousePosture) this.setMousePosture(true)
+    // Recovering from a gap restores the mode from the retained intent; the
+    // stroke itself is always new.
+    if (!validity.trackingLost && this.mode === 'tracking-lost') {
+      this.mode = modeForIntent(this.intent, 'pen-ready')
+    }
     const lossEndedStroke = validity.trackingLost && this.active
     if (validity.trackingLost && this.mode !== 'tracking-lost') this.setTrackingLoss(true)
     if (lossEndedStroke) return { type: 'end', reason: 'loss' }
@@ -203,8 +225,9 @@ export class DrawingController {
 
     if (!authorization.allowed) {
       if (this.active) {
-        // A camera source that becomes invalid must not resume by itself.
-        if (validity.source === 'pen' || validity.source === 'gesture') this.intent = null
+        // The coordinate stream became unsafe (tip uncertainty, tracking gap,
+        // cursor outside the canvas). End the stroke, keep the explicit
+        // intent, and never synthesize a replacement coordinate.
         this.end('invalid')
         return { type: 'end', reason: 'invalid' }
       }

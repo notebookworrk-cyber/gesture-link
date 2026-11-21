@@ -2,9 +2,14 @@
  * Temporal click detection for the hand mouse.
  *
  * A single MediaPipe frame is far too noisy to call a click. This sequencer
- * requires a posture (index and middle extended) to be held briefly, then a
- * deliberate single-finger flex, then a release. It also owns the double-click
- * window, so a double click can never arrive as two independent toggles.
+ * requires the mouse posture (index and middle extended) to be held briefly,
+ * then a deliberate single-finger flex, then a release.
+ *
+ * The click is emitted as soon as the press is confirmed. It is NOT held back
+ * for a double-click window: deferring every interaction made the product feel
+ * laggy on a slow laptop. A second press inside the window is emitted as one
+ * double click, and the consumer replaces the first action instead of applying
+ * two toggles. Cursor movement never waits for click classification.
  */
 
 export interface ClickInput {
@@ -26,9 +31,9 @@ export interface ClickSequencerOptions {
   armMs?: number
   /** A flex must persist this long to count. */
   pressMs?: number
-  /** Window in which a second left click becomes a double click. */
+  /** Window in which a second press becomes a double click. */
   doubleMs?: number
-  /** No new click is accepted for this long after one is emitted. */
+  /** No new click is accepted for this long after a double click. */
   cooldownMs?: number
 }
 
@@ -50,7 +55,7 @@ export class ClickSequencer {
   private middleFired = false
   private indexReleased = true
   private middleReleased = true
-  private pending: { at: number } | null = null
+  private lastLeftAt = 0
   private cooldownUntil = 0
 
   constructor(options: ClickSequencerOptions = {}) {
@@ -63,14 +68,17 @@ export class ClickSequencer {
     this.options.doubleMs = Math.max(80, Math.min(1200, value))
   }
 
-  /** True while the mouse posture is latched, which gates drawing. */
+  /** True while the mouse posture is latched, which gates canvas ink. */
   get armed(): boolean {
     return this.active
   }
 
-  /** True while a single click is waiting to become a double click. */
+  /**
+   * No click is ever deferred, so there is never a pending click. Kept for
+   * callers and diagnostics that display sequencing state.
+   */
   get pendingClick(): boolean {
-    return this.pending !== null
+    return false
   }
 
   reset(): void {
@@ -83,21 +91,34 @@ export class ClickSequencer {
     this.middleFired = false
     this.indexReleased = true
     this.middleReleased = true
-    this.pending = null
+    this.lastLeftAt = 0
     this.cooldownUntil = 0
   }
 
   /**
-   * Consumes one frame and returns the clicks it completed. The pending single
-   * click is released once the double-click window has elapsed, so callers must
-   * keep calling `step` even when the hand is still.
+   * Consumes one frame and returns the clicks it completed.
+   *
+   * `allowArm` is false while the hand is holding the physical pen or the
+   * camera has lost the hand. The finger latches are still updated so a finger
+   * that is already flexed cannot produce a click the moment arming returns.
    */
-  step(input: ClickInput, now: number): ClickEvent[] {
+  step(input: ClickInput, now: number, allowArm = true): ClickEvent[] {
     const events: ClickEvent[] = []
     const posture = !input.indexDown && !input.middleDown
     // A finger must be seen extended again before it can produce another click.
     if (!input.indexDown) this.indexReleased = true
     if (!input.middleDown) this.middleReleased = true
+
+    if (!allowArm) {
+      this.active = false
+      this.wasPosture = posture
+      this.postureSince = 0
+      this.indexFlexAt = null
+      this.middleFlexAt = null
+      this.indexFired = false
+      this.middleFired = false
+      return events
+    }
 
     if (posture) {
       if (!this.wasPosture) this.postureSince = now
@@ -119,7 +140,7 @@ export class ClickSequencer {
         ) {
           this.indexFired = true
           this.indexReleased = false
-          events.push(...this.registerLeft(now))
+          events.push(this.registerLeft(now))
         }
       } else {
         this.indexFlexAt = null
@@ -149,35 +170,22 @@ export class ClickSequencer {
       this.middleFired = false
     }
 
-    // A pending single may only resolve once the finger has actually been seen
-    // released; resolving during a long hold would duplicate the press.
-    if (this.pending && this.indexReleased && now - this.pending.at >= this.options.doubleMs) {
-      events.push({ button: 'left', count: 1, at: this.pending.at })
-      this.pending = null
-      this.cooldownUntil = now + this.options.cooldownMs
-    }
-
     return events
   }
 
   /**
-   * A completed left press is recorded, not emitted immediately. The single
-   * click is released when the double-click window expires; a second press
-   * inside that window becomes one double click. This prevents a held finger
-   * from producing both an immediate click and a late duplicate.
+   * A confirmed left press is reported immediately. A second press inside the
+   * double-click window is reported as one double click, so the consumer can
+   * replace the first action rather than applying two toggles.
    */
-  private registerLeft(now: number): ClickEvent[] {
-    const events: ClickEvent[] = []
-    if (this.pending) {
-      if (now - this.pending.at < this.options.doubleMs) {
-        this.pending = null
-        this.cooldownUntil = now + this.options.cooldownMs
-        events.push({ button: 'left', count: 2, at: now })
-        return events
-      }
-      events.push({ button: 'left', count: 1, at: this.pending.at })
+  private registerLeft(now: number): ClickEvent {
+    const double = this.lastLeftAt > 0 && now - this.lastLeftAt <= this.options.doubleMs
+    if (double) {
+      this.lastLeftAt = 0
+      this.cooldownUntil = now + this.options.cooldownMs
+      return { button: 'left', count: 2, at: now }
     }
-    this.pending = { at: now }
-    return events
+    this.lastLeftAt = now
+    return { button: 'left', count: 1, at: now }
   }
 }

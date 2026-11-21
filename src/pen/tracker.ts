@@ -35,6 +35,13 @@ const DEFAULTS = {
 }
 
 /**
+ * How long a tracked pen keeps a `detected` tip after the hand landmarks stop
+ * updating. MediaPipe hand inference is slower than the pen pass, so requiring
+ * a hand frame on every pen frame made writing stop on a slow laptop.
+ */
+const HAND_GRACE_MS = 900
+
+/**
  * Temporal association and tip estimation for the physical pen.
  *
  * The safety rules are explicit: a candidate must be compatible with the hand
@@ -54,6 +61,7 @@ export class PenTracker {
   private velocity: PenPoint = { x: 0, y: 0 }
   private lastAcceptedAt = 0
   private lastConfidence = 0
+  private lastGripAt = 0
   private stableFrames = 0
   private assigned = false
   private lastAngle = 0
@@ -77,6 +85,7 @@ export class PenTracker {
     this.velocity = { x: 0, y: 0 }
     this.lastAcceptedAt = 0
     this.lastConfidence = 0
+    this.lastGripAt = 0
     this.stableFrames = 0
     this.assigned = false
     this.lastAngle = 0
@@ -136,9 +145,10 @@ export class PenTracker {
       this.lastCenterAt = now
       this.lastAcceptedAt = now
       this.lastConfidence = best.confidence
+      if (grip) this.lastGripAt = now
 
       const rawTip = this.resolveTip(best, grip)
-      const tipStatus = this.tipStatusOf(best, grip)
+      const tipStatus = this.tipStatusOf(best, grip, now)
       const smoothed = {
         x: this.x.filter(rawTip.x, now),
         y: this.y.filter(rawTip.y, now),
@@ -251,11 +261,17 @@ export class PenTracker {
     return distance(a, this.lastTip) <= distance(b, this.lastTip) ? a : b
   }
 
-  private tipStatusOf(candidate: FrameCandidate, grip: Grip | null): TipStatus {
+  private tipStatusOf(candidate: FrameCandidate, grip: Grip | null, now: number): TipStatus {
     if (candidate.touchesEdge) return 'estimated'
-    if (candidate.confidence < this.options.minConfidence + 0.08) return 'uncertain'
-    if (!grip && !this.assigned) return 'uncertain'
-    return 'detected'
+    if (candidate.confidence < this.options.minConfidence + 0.02) return 'uncertain'
+    if (grip) return 'detected'
+    // Hand inference runs at its own, lower rate. A brief gap in hand
+    // landmarks must not switch writing off, but once the grace window has
+    // passed the tip is honestly reported as uncertain.
+    if (this.assigned && this.lastGripAt > 0 && now - this.lastGripAt <= HAND_GRACE_MS) {
+      return 'detected'
+    }
+    return 'uncertain'
   }
 
   private reading(

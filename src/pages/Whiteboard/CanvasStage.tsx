@@ -9,7 +9,12 @@ import { usePenMapping } from '@/pen/mappingStore'
 import { getVisionEngine } from '@/vision/VisionEngine'
 import { useVisionStatus } from '@/vision/visionStatus'
 import { ClickSequencer } from '@/interaction/clickSequencer'
-import { DrawingController, type StrokeCommand, type StrokeValidity } from '@/interaction/drawingController'
+import {
+  DrawingController,
+  type StrokeCommand,
+  type StrokeValidity,
+  type TipStatus,
+} from '@/interaction/drawingController'
 import { useInteractionStatus } from '@/interaction/interactionStatus'
 import type { PenReading } from '@/pen/types'
 import {
@@ -124,6 +129,10 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
   const sceneRef = useRef<HTMLCanvasElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const sizeRef = useRef({ width: 0, height: 0 })
+  // Cached stage rectangle. Reading getBoundingClientRect every camera frame
+  // forces a synchronous layout while the hand pointer is being transformed,
+  // which was a measurable source of lag. It is refreshed on resize and scroll.
+  const stageRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 })
   const themeRef = useRef<ThemeColors>(readThemeColors())
   const interactionRef = useRef<Interaction | null>(null)
   const spaceRef = useRef(false)
@@ -140,6 +149,14 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
   const penCursorRef = useRef<PenCursor | null>(null)
   const drawingRef = useRef<DrawingController | null>(null)
   if (!drawingRef.current) drawingRef.current = new DrawingController()
+  // Internal canvas self-test (`?selftest=1` in dev). It drives the real
+  // controller and renderer with generated coordinates, so the drawing engine
+  // can be proven to work even when no camera or pen profile exists.
+  const selfTestRef = useRef(false)
+  if (typeof window !== 'undefined') {
+    selfTestRef.current =
+      import.meta.env.DEV && new URLSearchParams(window.location.search).get('selftest') === '1'
+  }
   const penActiveRef = useRef(false)
   const penEraseHistoryRef = useRef(false)
   const penErasePointRef = useRef<Point | null>(null)
@@ -441,18 +458,12 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
     height: number,
   ): StrokeValidity => {
     const { width: canvasWidth, height: canvasHeight } = sizeRef.current
-    const tipStatus =
-      !pen?.tip || pen.phase === 'lost'
-        ? 'lost'
-        : pen.stale || pen.phase !== 'tracking'
-          ? 'uncertain'
-          : pen.estimated
-            ? 'estimated'
-            : 'detected'
-    const tip = pen?.tip
+    // The engine owns tip certainty. Re-deriving it here once produced a
+    // stricter, different answer and silently blocked valid writing.
+    const tipStatus: TipStatus = pen?.tipStatus ?? 'lost'
     return {
       source: 'pen',
-      trackingValid: Boolean(tip && pen?.canDraw && pen.phase === 'tracking' && !pen.stale),
+      trackingValid: Boolean(pen?.canDraw),
       tipStatus,
       confidence: pen?.confidence ?? 0,
       minConfidence: useSettings.getState().pen.minConfidence,
@@ -460,8 +471,10 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
         canvasWidth > 0 &&
         canvasHeight > 0 &&
         Number.isFinite(width) &&
-        Number.isFinite(height),
-      trackingLost: !tip || pen?.phase === 'lost',
+        Number.isFinite(height) &&
+        width >= 0 &&
+        height >= 0,
+      trackingLost: tipStatus === 'lost',
       uiConflict: !overCanvas,
       mousePosture: drawingRef.current?.snapshot().mousePosture ?? false,
       overCanvas,
@@ -876,8 +889,22 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
     const engine = getVisionEngine()
     const controller = drawingRef.current
     if (!controller) return
+    // The self-test drives generated coordinates through the same controller;
+    // camera effects must not fight it for the same pointer.
+    if (selfTestRef.current) return
     const unsubscribe = engine.subscribeFrames((frame) => {
       const state = useWhiteboard.getState()
+      // The physical pen is the primary pointer. The legacy pinch/fist path
+      // repeats the hand maths on every frame, so it only runs when pen
+      // tracking is disabled in Settings.
+      if (useSettings.getState().pen.enabled) {
+        if (controller.snapshot().activeSource === 'gesture') controller.finish()
+        if (gestureRef.current) {
+          gestureRef.current = null
+          scheduleOverlay()
+        }
+        return
+      }
       const legacyInk = state.gesture.enabled && !useSettings.getState().pen.enabled
       if (!state.gesture.enabled) {
         if (controller.snapshot().activeSource === 'gesture') controller.finish()
@@ -1028,16 +1055,8 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
 
     const controller = drawingRef.current
     if (!controller) return
-
-    const isOverCanvasClient = (clientX: number, clientY: number): boolean => {
-      const element = document.elementFromPoint(clientX, clientY)
-      return element === overlayRef.current || element === sceneRef.current
-    }
-
-    const clientOf = (x: number, y: number): { x: number; y: number } => {
-      const rect = containerRef.current?.getBoundingClientRect()
-      return rect ? { x: rect.left + x, y: rect.top + y } : { x, y }
-    }
+    // Generated-coordinate self-test owns the pointer while it runs.
+    if (selfTestRef.current) return
 
     const hideHandPointer = () => {
       const element = handPointerElRef.current
@@ -1055,8 +1074,26 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
       else controller.handleClick(count, 'canvas')
     }
 
-    const publishInteraction = () => {
-      useInteractionStatus.getState().set(controller.snapshot())
+    // The debugger only needs a few updates a second. Publishing a new snapshot
+    // on every camera frame forced avoidable allocation and React work.
+    let lastPublishAt = 0
+    const publishInteraction = (now: number) => {
+      if (now - lastPublishAt < 150 && lastPublishAt !== 0) return
+      lastPublishAt = now
+      const next = controller.snapshot()
+      const previous = useInteractionStatus.getState().snapshot
+      if (
+        previous.mode === next.mode &&
+        previous.intent === next.intent &&
+        previous.active === next.active &&
+        previous.activeSource === next.activeSource &&
+        previous.mousePosture === next.mousePosture &&
+        previous.strokeStarts === next.strokeStarts &&
+        previous.lastReasons.join() === next.lastReasons.join()
+      ) {
+        return
+      }
+      useInteractionStatus.getState().set(next)
     }
 
     const unsubscribeSettings = useSettings.subscribe((next, previous) => {
@@ -1076,58 +1113,64 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
         controller.setTool(state.tool)
       }
 
-      // ---- two-pointer separation: a pinched thumb/index is holding the pen,
-      // so its finger flexes are writing grip, never mouse clicks.
+      // ---- two-pointer separation. The mouse posture is index + middle
+      // extended with the thumb apart; the writing grip pinches thumb and
+      // index, so flexes made while holding the pen can never arm ink.
       const hand = settings.pen.enabled || settings.handMouse.enabled
         ? pickGestureHand(frame.hands, settings.tracking.dominantHand)
         : null
       const penHeld = Boolean(hand && settings.pen.enabled && isPenGrip(hand))
-      const mousePosture = Boolean(
-        hand && settings.handMouse.enabled && sequencer.armed && !penHeld,
-      )
-      controller.setMousePosture(mousePosture)
+      const canArm = Boolean(hand && settings.handMouse.enabled && !penHeld)
 
-      if (hand && !penHeld) {
-        const viewport = { width: window.innerWidth, height: window.innerHeight }
-        const thumb = thumbToScreen(hand, settings.handMouse.reach, mirrorRef.current, viewport)
+      if (hand) {
         const events = sequencer.step(
           { indexDown: !hand.fingers.index, middleDown: !hand.fingers.middle },
           frame.timestamp,
+          canArm,
         )
-        for (const event of events) {
-          const target = interactiveAt(thumb.x, thumb.y)
-          if (target) {
-            hoverRef.current = updateHover(target, hoverRef.current)
-            activateElement(target, event.button, thumb.x, thumb.y)
-            continue
-          }
-          if (isOverCanvasClient(thumb.x, thumb.y)) {
+        // Posture suspends ink before the click is applied, so the click that
+        // arms drawing is never itself treated as a stroke.
+        controller.setMousePosture(canArm && sequencer.armed)
+
+        if (canArm) {
+          const viewport = { width: window.innerWidth, height: window.innerHeight }
+          const thumb = thumbToScreen(hand, settings.handMouse.reach, mirrorRef.current, viewport)
+          for (const event of events) {
+            const target = interactiveAt(thumb.x, thumb.y)
+            if (target) {
+              hoverRef.current = updateHover(target, hoverRef.current)
+              activateElement(target, event.button, thumb.x, thumb.y)
+              continue
+            }
             applyPenClick(event.button, event.count)
           }
-        }
-        if (settings.handMouse.showPointer && mousePosture) {
-          const element = handPointerElRef.current
-          if (element) {
-            element.style.transform = `translate3d(${thumb.x}px, ${thumb.y}px, 0)`
-            element.dataset.visible = 'true'
+          if (settings.handMouse.showPointer && sequencer.armed) {
+            const element = handPointerElRef.current
+            if (element) {
+              element.style.transform = `translate3d(${thumb.x}px, ${thumb.y}px, 0)`
+              element.dataset.visible = 'true'
+            }
+            hoverRef.current = updateHover(interactiveAt(thumb.x, thumb.y), hoverRef.current)
+          } else {
+            hideHandPointer()
           }
-          hoverRef.current = updateHover(interactiveAt(thumb.x, thumb.y), hoverRef.current)
         } else {
           hideHandPointer()
         }
       } else {
         sequencer.reset()
+        controller.setMousePosture(false)
         hideHandPointer()
       }
 
-      // ---- physical pen. No pen, no tip or a lost phase means no coordinate
-      // is handed to the canvas at all.
+      // ---- physical pen. A missing reading ends the stroke but keeps the
+      // explicit intent; one dropped frame must not switch writing off.
       if (!settings.pen.enabled || !pen || !pen.tip) {
         penCursorRef.current = null
         controller.setTrackingLoss(true)
         endPenInk()
         clearPenErase()
-        publishInteraction()
+        publishInteraction(frame.timestamp)
         scheduleOverlay()
         return
       }
@@ -1138,15 +1181,24 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
       const stageTip = mapPenToStage(pen.tip, mapping, { width, height })
       const tipX = stageTip.x
       const tipY = stageTip.y
-      const client = clientOf(tipX, tipY)
-      const overCanvas = isOverCanvasClient(client.x, client.y)
+      // Bounds test against the cached stage rect: no layout read and no
+      // elementFromPoint on the camera path.
+      const stage = stageRectRef.current
+      const overCanvas =
+        stage.width > 0 &&
+        stage.height > 0 &&
+        tipX >= 0 &&
+        tipY >= 0 &&
+        tipX <= stage.width &&
+        tipY <= stage.height
       const snapshot = controller.snapshot()
+      const tracked = penTrackedForCursor(pen)
 
       penCursorRef.current = {
         x: tipX,
         y: tipY,
-        drawing: snapshot.intent === 'draw' && penTrackedForCursor(pen),
-        erasing: snapshot.intent === 'erase' && penTrackedForCursor(pen),
+        drawing: snapshot.intent === 'draw' && tracked,
+        erasing: snapshot.intent === 'erase' && tracked,
         estimated: pen.estimated,
         confidence: pen.confidence,
         eraserSize: state.eraser.size,
@@ -1155,7 +1207,7 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
       const world = toWorld({ x: tipX, y: tipY })
       const command = controller.sample(penValidity(pen, overCanvas, tipX, tipY), world, frame.timestamp)
       applyCameraCommand(command, 'pen', world)
-      publishInteraction()
+      publishInteraction(frame.timestamp)
       scheduleOverlay()
     })
 
@@ -1168,6 +1220,123 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
     }
   }, [])
 
+  // ------------------------------------------------------------- self test
+  // `?selftest=1` (DEV only) proves the canvas with generated coordinates.
+  // It uses the SAME controller and command applier as the camera path, but no
+  // camera, MediaPipe or pen profile is involved. A blue square and circle
+  // appear on the board; the result is exposed on window for tooling.
+  useEffect(() => {
+    if (!selfTestRef.current) return
+    const controller = drawingRef.current
+    if (!controller) return
+
+    const result = { done: false, strokes: 0, points: 0, begins: 0, continues: 0 }
+    ;(window as unknown as { __gestureLinkSelfTest?: typeof result }).__gestureLinkSelfTest = result
+
+    const validity: StrokeValidity = {
+      source: 'pen',
+      trackingValid: true,
+      tipStatus: 'detected',
+      confidence: 0.95,
+      minConfidence: 0,
+      mappingValid: true,
+      trackingLost: false,
+      uiConflict: false,
+      mousePosture: false,
+      overCanvas: true,
+      presentation: false,
+    }
+
+    const square = (size: number, x: number, y: number): Point[] => {
+      const points: Point[] = []
+      const step = 8
+      for (let i = 0; i <= size; i += step) points.push({ x: x + i, y })
+      for (let i = 0; i <= size; i += step) points.push({ x: x + size, y: y + i })
+      for (let i = 0; i <= size; i += step) points.push({ x: x + size - i, y: y + size })
+      for (let i = 0; i <= size; i += step) points.push({ x, y: y + size - i })
+      return points
+    }
+    const circle = (radius: number, cx: number, cy: number): Point[] => {
+      const points: Point[] = []
+      for (let angle = 0; angle <= Math.PI * 2 + 0.001; angle += 6 / radius) {
+        points.push({ x: cx + Math.cos(angle) * radius, y: cy + Math.sin(angle) * radius })
+      }
+      return points
+    }
+
+    let raf = 0
+    let cancelled = false
+    let paths: Point[][] = []
+    let pathIndex = 0
+    let pointIndex = 0
+    let at = 0
+
+    const setup = () => {
+      const { width, height } = sizeRef.current
+      if (width < 120 || height < 120) {
+        raf = requestAnimationFrame(setup)
+        return
+      }
+      const size = Math.min(width, height) * 0.18
+      paths = [
+        square(size, width * 0.18, height * 0.5 - size / 2),
+        circle(size / 2, width * 0.68, height * 0.5),
+      ]
+      raf = requestAnimationFrame(step)
+    }
+
+    const step = () => {
+      if (cancelled) return
+      const path = paths[pathIndex]
+      if (!path) return
+      for (let i = 0; i < 12 && pointIndex < path.length; i += 1) {
+        const world = toWorld(path[pointIndex]!)
+        const command = controller.sample(validity, world, (at += 16))
+        if (command.type === 'begin') result.begins += 1
+        if (command.type === 'continue') result.continues += 1
+        applyCameraCommand(command, 'pen', world)
+        pointIndex += 1
+      }
+      if (pointIndex >= path.length) {
+        controller.finish()
+        endDraw()
+        pathIndex += 1
+        pointIndex = 0
+        if (pathIndex >= paths.length) {
+          controller.handleClick(1, 'canvas')
+          const strokes = (activePageOf(useWhiteboard.getState())?.objects ?? []).filter(
+            (object) => object.type === 'stroke',
+          )
+          result.strokes = strokes.length
+          result.points = strokes.reduce(
+            (total, object) => total + (object.type === 'stroke' ? object.points.length : 0),
+            0,
+          )
+          result.done = true
+          scheduleDraw()
+          return
+        }
+      }
+      raf = requestAnimationFrame(step)
+    }
+
+    // The board is loaded asynchronously by WhiteboardPage. Without a ready
+    // page addStroke() returns null, so nothing could be drawn.
+    void useWhiteboard.getState().init().then(() => {
+      if (cancelled) return
+      // A fresh page makes repeated self-test runs comparable.
+      useWhiteboard.getState().setObjects([])
+      useWhiteboard.getState().setTool('pen')
+      useWhiteboard.getState().setBrush({ color: '#3f6df0' })
+      controller.handleClick(1, 'canvas')
+      raf = requestAnimationFrame(setup)
+    })
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(raf)
+    }
+  }, [])
+
   // -------------------------------------------------------------- lifecycle
   useEffect(() => {
     const container = containerRef.current
@@ -1175,6 +1344,12 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
     const resize = () => {
       const rect = container.getBoundingClientRect()
       sizeRef.current = { width: rect.width, height: rect.height }
+      stageRectRef.current = {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      }
       const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
       for (const canvas of [sceneRef.current, overlayRef.current]) {
         if (!canvas) continue
@@ -1202,9 +1377,13 @@ export function CanvasStage({ onPickImage, presentation }: CanvasStageProps) {
     const observer = new ResizeObserver(resize)
     observer.observe(container)
     window.addEventListener('resize', resize)
+    // Any scroll can move the stage under the cached rect. Capture phase
+    // catches the shell's internal scrollers too.
+    window.addEventListener('scroll', resize, true)
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', resize)
+      window.removeEventListener('scroll', resize, true)
     }
   }, [])
 

@@ -1,0 +1,64 @@
+# RECOVERY_REPORT.md — GestureLink 6.1.1
+
+Purpose: recover the writing regressions introduced by the 6.1 overhaul without
+reverting the whole release, and with less per-frame complexity rather than more.
+
+## 0. Protected state
+
+- Working branch: `feat/6.1`.
+- Backup branch: `recovery/6.1.1-backup`, created at `63e72b7` before any edit.
+- 6.1 commits inspected:
+  - `0fd5671` — `fix(6.1): centralize drawing authorization and enforce idle invariant`
+  - `9a6215c` — `fix(6.1): rebuild pen tip, tracking, mapping and debugger`
+  - `63e72b7` — `perf(debug): reuse scratch canvas and image buffers in tracking debugger`
+- No destructive Git operation was used. All 6.1.1 changes are targeted edits on
+  top of `63e72b7`.
+
+## 1. Regressions and their actual causes
+
+| Symptom | Cause found by inspection | Fix |
+| --- | --- | --- |
+| A click can never arm writing | `DrawingController.handleClick` rejected every canvas click while `mousePosture` was true. Mouse posture is *exactly* the posture that produces a click, so ink could never be switched on. | `handleClick` now accepts canvas clicks in mouse posture. Posture still suspends *sampling*, which is a separate decision. |
+| Writing stops permanently after one dropped frame | `setTrackingLoss(true)` and `sample()` cleared `intent`. A single uncertain pen frame switched writing off for the rest of the session. | Intent survives tracking loss. The active stroke ends, and reacquisition always begins a **new** stroke. |
+| Every click felt delayed | `ClickSequencer` held the confirmed single click back until the double-click window expired. | Single click is emitted immediately after the press is confirmed; a second press inside the window is one `count: 2` event, and the controller *replaces* the intent with eraser instead of toggling twice. |
+| Cursor lagged behind the real tip | The frame callback called `getBoundingClientRect()` and `elementFromPoint()` for every pen frame, forcing synchronous layout while transforming the pointer. | Cached `stageRectRef`, refreshed only on resize/scroll; bounds are a numeric test. |
+| Two competing hand pipelines per frame | The legacy gesture effect kept running its full hand maths and overlay scheduling even when the physical pen was enabled. | The legacy path early-returns when pen tracking is enabled; it remains available when the pen is disabled. |
+| Debugger caused avoidable React work | `interactionStatus` was replaced on every camera frame. | Publication throttled to ~150 ms and skipped when the snapshot is unchanged. |
+| Valid writing was silently rejected | `CanvasStage` re-derived `tipStatus` from phases/staleness with stricter rules than the engine, producing a different answer from `PenReading.tipStatus`. | The engine's `pen.tipStatus` is the single source of truth. |
+| Hand inference gaps stopped the pen | Hand landmarks update more slowly than the pen pass; requiring a hand on every pen frame marked the tip uncertain. | `HAND_GRACE_MS = 900` keeps a tracked pen `detected`, then honestly reports `uncertain`. |
+| Expensive pen passes competed with ink | The pen pass ran on every camera frame regardless of cost. | Adaptive cadence: skip when the tab is hidden; if a pass costs > 7 ms, throttle to `elapsed * 1.2` (max 70 ms). Smooth cursor does not imply high detection rate. |
+
+## 2. Rejection reasons are no longer silent
+
+`DrawingController.lastReasons` is published to `useInteractionStatus` and shown
+in `/tracking-debug` with both the exact internal reason code and a translated
+explanation in all six locales. No threshold is lowered automatically to make a
+rejected write succeed; the reason is exposed so the real cause can be fixed.
+
+## 3. Pass conditions — in order
+
+| # | Condition | Status | Evidence |
+| --- | --- | --- | --- |
+| 1 | Canvas works without a camera | **SYNTHETIC COORDINATE TEST PASSED** | `tests/syntheticDrawing.test.ts` (5 tests): idle creates nothing; blue square + circle; no points after stop; erase + undo/redo; double click arms eraser once. Dev-only `?selftest=1` drives the real `DrawingController` and renderer in the browser with generated coordinates and exposes `window.__gestureLinkSelfTest`. |
+| 2 | Camera works without drawing | **NOT VERIFIED — NO CAMERA IN THIS ENVIRONMENT** | The camera effects are instrumented in `/tracking-debug`, but no webcam or labelled capture was available. |
+| 3 | Full physical interaction without lag | **NOT CLAIMED** | Conditions 1 and 2 have not both been proven. No hardware performance run was possible. |
+
+Claiming condition 3 now would be false. The remaining acceptance run needs the
+user's webcam and physical pen.
+
+## 4. Verification actually performed
+
+- `npm run verify` on `6.1.1`: TypeScript clean, ESLint clean, **396 tests passed
+  and 2 skipped in 46 files**, production build succeeded.
+- `PERF=1 npx vitest run tests/penPerformance.test.ts`: 2 tests passed; real
+  numbers are in `PERFORMANCE_BASELINE.md`.
+- No webcam, physical pen, or GestureLink demonstration video was found or used.
+  No camera/pen/accuracy number is claimed.
+
+## 5. What deliberately did NOT change
+
+- No wholesale revert: the 6.1 detection, calibration, mapping and debugger
+  work is intact.
+- No new feature, model training, UI redesign or threshold guessing.
+- All other workspaces (ISL reader, gestures, gesture camera, speech, gallery,
+  training, dictionary, calibration) keep their existing code and routes.

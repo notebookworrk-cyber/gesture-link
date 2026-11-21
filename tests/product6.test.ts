@@ -48,8 +48,12 @@ describe('6.0 product defaults', () => {
     events.push(...sequencer.step({ indexDown: true, middleDown: false }, 180))
     sequencer.step({ indexDown: false, middleDown: false }, 220)
     sequencer.step({ indexDown: true, middleDown: false }, 260)
-    // 260 is now inside the 400 ms window, so this is a double click.
+    // 260 is now inside the 400 ms window, so this is a double click. The
+    // first press was already reported immediately; the double upgrades it.
     events.push(...sequencer.step({ indexDown: true, middleDown: false }, 320))
-    expect(events).toEqual([{ button: 'left', count: 2, at: 320 }])
+    expect(events).toEqual([
+      { button: 'left', count: 1, at: 180 },
+      { button: 'left', count: 2, at: 320 },
+    ])
   })
 })
