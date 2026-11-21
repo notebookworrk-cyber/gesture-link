@@ -92,7 +92,7 @@ strictly separate. Only the first three are true below.
 | Thumb pointer / index left / middle right | IMPLEMENTED | Two-pointer separation: pen-grip flexes cannot arm clicks |
 | Mouse posture suspends ink | AUTOMATED TESTS PASSED | Posture no longer rejects the arming click; sampling still suspended |
 | Intent survives tracking loss; new stroke after reacquisition | AUTOMATED TESTS PASSED | `tests/drawingController.test.ts` |
-| No per-frame React state or duplicate inference | IMPLEMENTED | Cached stage rect, throttled status, legacy gesture early-return, adaptive pen pass |
+| No per-frame React state or duplicate inference | IMPLEMENTED | Cached stage rect, throttled status, legacy ink early-return; pen-pass throttle reverted because it starved calibration |
 | Real pipeline profiled with actual numbers | IMPLEMENTED | `tests/penPerformance.test.ts` (`PERF=1`), `PERFORMANCE_BASELINE.md` |
 | Camera works without drawing | NOT VERIFIED | No webcam available |
 | Full physical interaction without lag | NOT CLAIMED | Conditions 1 and 2 are not both proven; no hardware measurement |

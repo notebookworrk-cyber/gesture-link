@@ -22,18 +22,19 @@ reverting the whole release, and with less per-frame complexity rather than more
 | Writing stops permanently after one dropped frame | `setTrackingLoss(true)` and `sample()` cleared `intent`. A single uncertain pen frame switched writing off for the rest of the session. | Intent survives tracking loss. The active stroke ends, and reacquisition always begins a **new** stroke. |
 | Every click felt delayed | `ClickSequencer` held the confirmed single click back until the double-click window expired. | Single click is emitted immediately after the press is confirmed; a second press inside the window is one `count: 2` event, and the controller *replaces* the intent with eraser instead of toggling twice. |
 | Cursor lagged behind the real tip | The frame callback called `getBoundingClientRect()` and `elementFromPoint()` for every pen frame, forcing synchronous layout while transforming the pointer. | Cached `stageRectRef`, refreshed only on resize/scroll; bounds are a numeric test. |
-| Two competing hand pipelines per frame | The legacy gesture effect kept running its full hand maths and overlay scheduling even when the physical pen was enabled. | The legacy path early-returns when pen tracking is enabled; it remains available when the pen is disabled. |
+| Two competing ink pipelines per frame | Legacy pinch/fist ink commands ran alongside the pen. | Legacy **ink** is gated by `legacyInk` (only when pen tracking is disabled). The hand cursor overlay still updates with the pen enabled — skipping it entirely hid the tracker. |
 | Debugger caused avoidable React work | `interactionStatus` was replaced on every camera frame. | Publication throttled to ~150 ms and skipped when the snapshot is unchanged. |
 | Valid writing was silently rejected | `CanvasStage` re-derived `tipStatus` from phases/staleness with stricter rules than the engine, producing a different answer from `PenReading.tipStatus`. | The engine's `pen.tipStatus` is the single source of truth. |
 | Hand inference gaps stopped the pen | Hand landmarks update more slowly than the pen pass; requiring a hand on every pen frame marked the tip uncertain. | `HAND_GRACE_MS = 900` keeps a tracked pen `detected`, then honestly reports `uncertain`. |
-| Expensive pen passes competed with ink | The pen pass ran on every camera frame regardless of cost. | Adaptive cadence: skip when the tab is hidden; if a pass costs > 7 ms, throttle to `elapsed * 1.2` (max 70 ms). Smooth cursor does not imply high detection rate. |
+| ~~Expensive pen passes competed with ink~~ | Investigated, but a throttled/skipped pen pass also stopped the raw frames that calibration depends on. | **Removed after real-user breakage.** The pen pass runs on every camera frame again; no hidden-tab skip or adaptive throttle. The other latency reductions remain. |
 
 ## 2. Rejection reasons are no longer silent
 
 `DrawingController.lastReasons` is published to `useInteractionStatus` and shown
-in `/tracking-debug` with both the exact internal reason code and a translated
-explanation in all six locales. No threshold is lowered automatically to make a
-rejected write succeed; the reason is exposed so the real cause can be fixed.
+in `/tracking-debug` and as a chip in the whiteboard status bar, with both the
+exact internal reason code (title tooltip) and a translated explanation in all
+six locales. No threshold is lowered automatically to make a rejected write
+succeed; the reason is exposed so the real cause can be fixed.
 
 ## 3. Pass conditions — in order
 

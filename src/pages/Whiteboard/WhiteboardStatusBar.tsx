@@ -10,6 +10,8 @@ import {
 } from 'lucide-react'
 import { useI18n } from '@/localization/i18n'
 import { objectsLabel } from '@/localization/counts'
+import { useInteractionStatus } from '@/interaction/interactionStatus'
+import { REASON_KEYS } from '@/interaction/reasonLabels'
 import { useSettings } from '@/settings/settingsStore'
 import type { MessageKey } from '@/localization/locales/en'
 import { useVisionStatus } from '@/vision/visionStatus'
@@ -44,6 +46,7 @@ export function WhiteboardStatusBar({ onOpenPages }: WhiteboardStatusBarProps) {
   const penConfidence = useVisionStatus((state) => state.penConfidence)
   const penEnabled = useSettings((state) => state.pen.enabled)
   const penStatus = useSettings((state) => state.pen.showStatus)
+  const blockReason = useInteractionStatus((state) => state.snapshot.lastReasons[0] ?? null)
 
   const zoomTo = useWhiteboard((state) => state.zoomTo)
   const resetView = useWhiteboard((state) => state.resetView)
@@ -180,6 +183,11 @@ export function WhiteboardStatusBar({ onOpenPages }: WhiteboardStatusBarProps) {
           <span className={styles.gestureMeta} data-tone={penTone} title={t('wb.penConfidence', { value: formatNumber(Math.round(penConfidence * 100)) })}>
             <PenLine aria-hidden="true" />
             {penLabel}
+          </span>
+        ) : null}
+        {blockReason ? (
+          <span className={styles.gestureMeta} data-tone="warn" title={blockReason}>
+            {t(REASON_KEYS[blockReason])}
           </span>
         ) : null}
         <span className={styles.gestureMeta} data-tone={gesture.enabled ? (camera === 'live' ? 'ok' : 'warn') : 'off'}>

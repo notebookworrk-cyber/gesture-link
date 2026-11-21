@@ -28,7 +28,8 @@ CLAIMED**.
 segmentation mask, barrel endpoints, grip point, hand landmarks, raw tip,
 stabilised tip, canvas-mapped point, confidence, pen state, tip state, drawing
 state, active pointer, **last rejection reasons (exact code + translation)**,
-video fps, inference rate, pen-pass cost and dropped frames. Five-point mapping
+video fps, inference rate, pen-pass cost and dropped frames. The same rejection
+reason is shown as a chip in the whiteboard status bar. Five-point mapping
 capture and reset are available there.
 
 ## Not verified

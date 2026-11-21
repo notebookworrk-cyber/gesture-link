@@ -5,8 +5,7 @@ import { Workspace } from '@/components/layout/Workspace'
 import { Button } from '@/components/ui/Button'
 import { useI18n } from '@/localization/i18n'
 import { useInteractionStatus } from '@/interaction/interactionStatus'
-import type { BlockReason } from '@/interaction/drawingController'
-import type { MessageKey } from '@/localization/locales/en'
+import { REASON_KEYS } from '@/interaction/reasonLabels'
 import { useSettings } from '@/settings/settingsStore'
 import {
   directMapping,
@@ -34,25 +33,6 @@ const TARGETS = [
 function formatPoint(point: { x: number; y: number } | null | undefined): string {
   if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return '—'
   return `${point.x.toFixed(3)}, ${point.y.toFixed(3)}`
-}
-
-/**
- * Every internal authorization reason has a stable, translated explanation.
- * The raw reason code is shown next to it so a rejected write is never silent.
- */
-const REASON_KEYS: Record<BlockReason, MessageKey> = {
-  'no-explicit-intent': 'debug.reason.no-explicit-intent',
-  presentation: 'debug.reason.presentation',
-  'mouse-posture': 'debug.reason.mouse-posture',
-  'ui-conflict': 'debug.reason.ui-conflict',
-  'outside-canvas': 'debug.reason.outside-canvas',
-  'no-canvas-mapping': 'debug.reason.no-canvas-mapping',
-  'tracking-lost': 'debug.reason.tracking-lost',
-  'source-not-tracked': 'debug.reason.source-not-tracked',
-  'tip-uncertain': 'debug.reason.tip-uncertain',
-  'low-confidence': 'debug.reason.low-confidence',
-  'wrong-mode': 'debug.reason.wrong-mode',
-  'no-source': 'debug.reason.no-source',
 }
 
 /** A labelled marker drawn from runtime data only. */

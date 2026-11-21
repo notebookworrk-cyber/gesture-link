@@ -9,9 +9,9 @@ change is part of this pass.
 | # | Change | Before | After | Evidence |
 | --- | --- | --- | --- | --- |
 | 1 | Cached stage rectangle (`stageRectRef` in `src/pages/Whiteboard/CanvasStage.tsx`) | `getBoundingClientRect()` + `elementFromPoint()` on every pen frame — synchronous layout while the cursor moves | One numeric bounds test; rect refreshed on resize/scroll only | Code inspection; resize/scroll listener added |
-| 2 | Single pointer pipeline | Legacy pinch/fist effect ran its hand maths and overlay scheduling every frame even with the pen enabled | Early-return when `settings.pen.enabled`; legacy path still works when pen is disabled | Code inspection |
+| 2 | Single ink pipeline | Legacy pinch/fist **ink** commands ran whenever the gesture feature was on | Ink commands gated by `legacyInk` (pen disabled); the hand cursor overlay continues to update with the pen enabled, because removing it hid the tracker | Code inspection |
 | 3 | Throttled interaction status | `useInteractionStatus.set(...)` on every camera frame | ~150 ms throttle and skip when the snapshot is unchanged | `publishInteraction(now)` in `CanvasStage` |
-| 4 | Adaptive pen pass (`src/vision/VisionEngine.ts`) | Pen pass every camera frame | Hidden tab skipped; passes costing > 7 ms throttled to `elapsed * 1.2` (max 70 ms) | `penNextAt` gate in `penPass()` |
+| 4 | ~~Adaptive pen pass~~ — **reverted** | Pen pass every camera frame | Same as before: every camera frame. The skip/throttle starved raw frames needed by pen calibration and could stop tracking. | Removed from `penPass()` after real-user breakage |
 | 5 | Immediate single click (`src/interaction/clickSequencer.ts`) | Confirmed single click held until the double-click window expired | Emitted on confirmation; a second press becomes one `count: 2` upgrade | `tests/interaction.test.ts`, `tests/product6.test.ts` |
 | 6 | No per-frame React state for the cursor | Cursor state lived in refs + one overlay rAF; unchanged by this pass | Still refs + coalesced rAF | Code inspection |
 

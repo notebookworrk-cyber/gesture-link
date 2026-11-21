@@ -68,8 +68,9 @@ Status: **IMPLEMENTED — AUTOMATED TESTS PASSED**. Real pen test: **NOT DONE**.
   not blindly lowered.
 - Explicit drawing intent survives tracking loss; a reacquired pen starts a new
   stroke rather than joining the old one.
-- The pen pass skips hidden tabs and throttles itself when a pass costs more
-  than 7 ms, so a smooth cursor no longer implies a high detection rate.
+- ~~The pen pass skips hidden tabs and throttles itself when a pass costs more
+  than 7 ms.~~ **Reverted after real-user breakage:** raw pen frames are needed
+  by calibration, so the pass runs on every camera frame again.
 - `/tracking-debug` shows the exact authorization rejection code and its
   translated explanation in all six locales.
 
