@@ -164,7 +164,12 @@ export class PenCalibrator {
         peakBin = bin
       }
     }
-    if (peakBin < 0 || peak < 150) return null
+    // A short, dim pen can produce a peak around 120 in a 160 px frame, which
+    // the old absolute floor of 150 rejected — so no profile was ever saved and
+    // writing was impossible. Use a small noise floor plus a relative check:
+    // with no pen shown the difference histogram is essentially zero.
+    const totalDifference = difference.reduce((sum, value) => sum + value, 0)
+    if (peakBin < 0 || peak < 40 || totalDifference < 50 || peak / totalDifference < 0.12) return null
 
     // The accepted window is the contiguous run around the peak that is at
     // least a third of it. This adapts to how wide the pen's shade really is.
